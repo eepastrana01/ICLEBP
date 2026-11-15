@@ -21,7 +21,7 @@ import {
   AlertCircle
 } from 'lucide-react';
 import api from '../lib/api';
-import { LOGO_WHITE_BASE64 } from '../lib/logoWhiteBase64';
+import { LOGO_ICLEB_HD_BASE64 } from '../lib/logoHdBase64';
 import { detectCategoryFromTitle, type Actividad } from './ActivityModal';
 import { Button } from './ui/Button';
 import { Select } from './ui/Select';
@@ -341,6 +341,8 @@ export default function CarteleraView() {
         backgroundColor: '#FFFFFF',
         scrollX: 0,
         scrollY: 0,
+        x: 0,
+        y: 0,
         width: targetWidth,
         height: targetHeight,
         windowWidth: targetWidth,
@@ -355,8 +357,16 @@ export default function CarteleraView() {
             };
           }
 
+          clonedDoc.body.style.margin = '0px';
+          clonedDoc.body.style.padding = '0px';
+          clonedDoc.body.style.backgroundColor = '#FFFFFF';
+
           const clonedEl = clonedDoc.getElementById('lienzo-cartelera-imprimible');
           if (clonedEl) {
+            clonedEl.style.position = 'absolute';
+            clonedEl.style.top = '0px';
+            clonedEl.style.left = '0px';
+            clonedEl.style.margin = '0px';
             clonedEl.style.width = `${targetWidth}px`;
             clonedEl.style.height = `${targetHeight}px`;
             clonedEl.style.minHeight = `${targetHeight}px`;
@@ -469,6 +479,7 @@ export default function CarteleraView() {
           pad: 'p-4 sm:p-5', 
           gap: 'gap-4', 
           dateSize: 'w-16 h-16 sm:w-18 sm:h-18', 
+          dateBadgePx: 72,
           titleSize: 'text-base font-bold', 
           descSize: 'text-xs' 
         };
@@ -479,6 +490,7 @@ export default function CarteleraView() {
           pad: 'p-3.5 sm:p-4', 
           gap: 'gap-3', 
           dateSize: 'w-14 h-14', 
+          dateBadgePx: 56,
           titleSize: 'text-sm font-bold', 
           descSize: 'text-[11px]' 
         };
@@ -488,6 +500,7 @@ export default function CarteleraView() {
         pad: 'p-2.5 sm:p-3', 
         gap: 'gap-2.5', 
         dateSize: 'w-12 h-12', 
+        dateBadgePx: 48,
         titleSize: 'text-xs font-bold', 
         descSize: 'text-[10px]' 
       };
@@ -499,6 +512,7 @@ export default function CarteleraView() {
           pad: 'p-6 sm:p-7', 
           gap: 'gap-5 sm:gap-6', 
           dateSize: 'w-20 h-20', 
+          dateBadgePx: 80,
           titleSize: 'text-lg sm:text-xl font-black', 
           descSize: 'text-sm' 
         };
@@ -506,9 +520,10 @@ export default function CarteleraView() {
       if (count <= 5) {
         return { 
           cols: 'grid-cols-1', 
-          pad: 'p-4.5 sm:p-5', 
+          pad: 'p-5 sm:p-5.5', 
           gap: 'gap-4 sm:gap-4.5', 
-          dateSize: 'w-16 h-16 sm:w-18 sm:h-18', 
+          dateSize: 'w-18 h-18 sm:w-20 sm:h-20', 
+          dateBadgePx: 76,
           titleSize: 'text-base sm:text-lg font-bold', 
           descSize: 'text-xs sm:text-sm' 
         };
@@ -518,7 +533,8 @@ export default function CarteleraView() {
           cols: 'grid-cols-1', 
           pad: 'p-3.5 sm:p-4', 
           gap: 'gap-3 sm:gap-3.5', 
-          dateSize: 'w-14 h-14 sm:w-15 sm:h-15', 
+          dateSize: 'w-16 h-16', 
+          dateBadgePx: 64,
           titleSize: 'text-sm sm:text-base font-bold', 
           descSize: 'text-xs' 
         };
@@ -527,7 +543,8 @@ export default function CarteleraView() {
         cols: 'grid-cols-2', 
         pad: 'p-3 sm:p-3.5', 
         gap: 'gap-3', 
-        dateSize: 'w-13 h-13 sm:w-14 sm:h-14', 
+        dateSize: 'w-14 h-14', 
+        dateBadgePx: 56,
         titleSize: 'text-xs sm:text-sm font-bold', 
         descSize: 'text-[11px]' 
       };
@@ -870,18 +887,17 @@ export default function CarteleraView() {
                   {/* Bloque Izquierdo: Logotipo e Identidad */}
                   <div className="flex items-center gap-4">
                     <div
-                      style={{ backgroundColor: 'rgba(255, 255, 255, 0.12)', borderColor: 'rgba(255, 255, 255, 0.25)' }}
-                      className="w-16 h-16 sm:w-18 sm:h-18 rounded-2xl p-1.5 border shadow-inner flex items-center justify-center shrink-0"
+                      className="w-18 h-18 sm:w-20 sm:h-20 rounded-2xl bg-white p-2 border-2 border-white/80 shadow-lg flex items-center justify-center shrink-0"
                     >
                       <img
-                        src={LOGO_WHITE_BASE64}
+                        src={LOGO_ICLEB_HD_BASE64}
                         alt="Logo ICLEB"
                         className="w-full h-full object-contain"
                       />
                     </div>
 
                     <div>
-                      <span className="text-[10px] sm:text-xs font-bold tracking-widest uppercase opacity-80 block">
+                      <span className="text-[10px] sm:text-xs font-bold tracking-widest uppercase opacity-85 block">
                         Iglesia Cristiana Luterana El Buen Pastor
                       </span>
                       <h2 className="text-xl sm:text-2xl font-black tracking-tight leading-tight mt-0.5">
@@ -936,8 +952,8 @@ export default function CarteleraView() {
                 </div>
               )}
 
-              {/* CUERPO DEL CALENDARIO: GRID DE TARJETAS PROPORCIONADAS */}
-              <div className="flex-1 p-5 sm:p-7 flex flex-col justify-start overflow-hidden">
+              {/* CUERPO DEL CALENDARIO: GRID DE TARJETAS PROPORCIONADAS Y CENTRADAS */}
+              <div className="flex-1 p-5 sm:p-7 flex flex-col justify-center overflow-hidden">
                 {displayedActivities.length === 0 ? (
                   <div className="flex-1 flex flex-col items-center justify-center text-center p-8 border-2 border-dashed border-slate-300 rounded-2xl bg-white/50">
                     <Calendar className="w-10 h-10 text-slate-300 mb-2" />
@@ -962,15 +978,27 @@ export default function CarteleraView() {
                           style={theme.cardBgStyle}
                           className={`${theme.cardBg} rounded-2xl border ${theme.cardBorder} ${cardSizeConfig.pad} shadow-2xs flex items-center gap-4 transition-all`}
                         >
-                          {/* Chip de Fecha Proporcionado sin recortes */}
+                          {/* Chip de Fecha Proporcionado, milimétricamente centrado sin recortes */}
                           <div
-                            style={theme.dayBadgeBgStyle}
-                            className={`${cardSizeConfig.dateSize} rounded-2xl ${theme.dayBadgeBg} flex flex-col items-center justify-center shrink-0 shadow-xs py-2 px-1 text-center`}
+                            style={{
+                              ...theme.dayBadgeBgStyle,
+                              width: `${cardSizeConfig.dateBadgePx}px`,
+                              height: `${cardSizeConfig.dateBadgePx}px`,
+                              minWidth: `${cardSizeConfig.dateBadgePx}px`,
+                              minHeight: `${cardSizeConfig.dateBadgePx}px`,
+                            }}
+                            className={`rounded-2xl ${theme.dayBadgeBg} flex flex-col items-center justify-center shrink-0 shadow-xs text-center`}
                           >
-                            <span className="text-[10px] sm:text-[11px] font-extrabold tracking-wider uppercase opacity-90 leading-tight block">
+                            <span
+                              style={{ textAlign: 'center', width: '100%' }}
+                              className="w-full text-center text-[10px] sm:text-[11px] font-extrabold tracking-wider uppercase opacity-90 leading-tight block mx-auto"
+                            >
                               {dayName}
                             </span>
-                            <span className="text-xl sm:text-2xl font-black leading-tight mt-0.5 block">
+                            <span
+                              style={{ textAlign: 'center', width: '100%' }}
+                              className="w-full text-center text-xl sm:text-2xl font-black leading-tight mt-0.5 block mx-auto"
+                            >
                               {dayNum}
                             </span>
                           </div>

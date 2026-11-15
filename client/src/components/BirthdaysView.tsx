@@ -22,7 +22,7 @@ import {
   Quote
 } from 'lucide-react';
 import api from '../lib/api';
-import { LOGO_WHITE_BASE64 } from '../lib/logoWhiteBase64';
+import { LOGO_ICLEB_HD_BASE64 } from '../lib/logoHdBase64';
 import { Button } from './ui/Button';
 import { Badge } from './ui/Badge';
 import jsPDF from 'jspdf';
@@ -1176,9 +1176,9 @@ export default function BirthdaysView() {
                 {/* Header Institucional con Logo */}
                 <div className="flex items-center justify-between pb-6 border-b-2 border-slate-100">
                   <div className="flex items-center gap-4">
-                    <div className="w-14 h-14 rounded-2xl bg-slate-900 p-2 flex items-center justify-center shrink-0 shadow-sm">
+                    <div className="w-14 h-14 rounded-2xl bg-white border border-slate-200 p-1.5 flex items-center justify-center shrink-0 shadow-sm">
                       <img
-                        src={LOGO_WHITE_BASE64}
+                        src={LOGO_ICLEB_HD_BASE64}
                         alt="Logo ICLEB"
                         className="w-full h-full object-contain"
                       />
