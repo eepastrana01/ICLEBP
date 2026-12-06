@@ -16,7 +16,7 @@ jobs:
   build-android-apk:
     name: Compile Signed Release APK
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 40
 
     steps:
       - name: Checkout Repository
@@ -35,8 +35,16 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Configure Preinstalled Android SDK & Licenses
+        run: |
+          SDK_DIR="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_DIR" >> "$GITHUB_ENV"
+          sudo chmod -R a+rwx "$SDK_DIR" || true
+          SDKMANAGER=$(find "$SDK_DIR" -name sdkmanager 2>/dev/null | head -n 1 || true)
+          if [ -n "$SDKMANAGER" ]; then
+            yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+          fi
 
       - name: Setup Gradle Cache
         uses: gradle/actions/setup-gradle@v4
@@ -49,7 +57,9 @@ jobs:
         working-directory: mobile
         env:
           CI: '1'
-        run: npx expo prebuild --platform android --clean --no-install
+        run: |
+          npx expo prebuild --platform android --clean --no-install
+          echo "sdk.dir=$ANDROID_HOME" > android/local.properties
 
       - name: Build Release APK with Gradle
         working-directory: mobile/android
