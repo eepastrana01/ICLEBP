@@ -32,7 +32,7 @@ exports.login = async (req, res) => {
         const token = jwt.sign(
             { id: user.id, username: user.username, rol: user.rol, permisos: user.permisos },
             SECRET_KEY,
-            { expiresIn: '8h' }
+            { expiresIn: req.body.remember_device ? '180d' : '8h' }
         );
 
         res.json({

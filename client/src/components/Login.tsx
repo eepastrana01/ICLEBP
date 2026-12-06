@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import api from '../lib/api';
+import { ApkDownloadButton } from './ApkDownloadButton';
 
 interface LoginProps {
   onLoginSuccess?: () => void;
@@ -199,8 +200,11 @@ export default function Login({ onLoginSuccess }: LoginProps) {
           </form>
         </div>
 
+        {/* Botón directo de descarga de App Móvil Android (APK) */}
+        <ApkDownloadButton variant="login-card" />
+
         {/* Minimal Footer */}
-        <footer className="mt-8 text-center">
+        <footer className="mt-6 text-center">
           <p className="text-xs text-slate-400 font-medium">
             Planner Pastoral &copy; {new Date().getFullYear()} • ICLEB
           </p>

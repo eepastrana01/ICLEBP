@@ -1,6 +1,12 @@
 # Dependencies
 node_modules/
 client/node_modules/
+mobile/node_modules/
+mobile/.expo/
+mobile/dist/
+mobile/web-build/
+mobile/android/
+mobile/ios/
 /.pnp
 .pnp.js
 

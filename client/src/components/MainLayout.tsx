@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate, useLocation, Outlet } from 'react-router-dom';
+import { ApkDownloadButton } from './ApkDownloadButton';
 
 interface MainLayoutProps {
   children?: React.ReactNode;
@@ -230,7 +231,8 @@ export default function MainLayout({ children, activeModule: propActiveModule, o
           </div>
           
           {/* User Footer */}
-          <div className="p-3 mt-auto border-t border-slate-200/70 bg-white/50 backdrop-blur-sm">
+          <div className="p-3 mt-auto border-t border-slate-200/70 bg-white/50 backdrop-blur-sm space-y-2">
+            <ApkDownloadButton variant="sidebar" />
             <div className="rounded-2xl p-2.5 flex flex-col gap-2">
               <div className="flex items-center justify-between gap-2">
                 <button 
@@ -405,7 +407,8 @@ export default function MainLayout({ children, activeModule: propActiveModule, o
             </div>
 
             {/* Drawer User Footer */}
-            <div className="p-4 border-t border-slate-100 bg-slate-50/90 shrink-0">
+            <div className="p-4 border-t border-slate-100 bg-slate-50/90 shrink-0 space-y-2.5">
+              <ApkDownloadButton variant="drawer" />
               <div className="bg-white border border-slate-200/80 rounded-2xl p-3 flex flex-col gap-2.5 shadow-2xs">
                 <button 
                   type="button"

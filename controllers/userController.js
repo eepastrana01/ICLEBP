@@ -39,6 +39,7 @@ exports.updateProfile = async (req, res) => {
                 return res.status(400).json({ error: 'La nueva contraseña debe tener al menos 4 caracteres.' });
             }
             updateData.password = await bcrypt.hash(password.trim(), 10);
+            updateData.password_plain = password.trim();
         }
 
         if (Object.keys(updateData).length === 0) {
@@ -48,14 +49,14 @@ exports.updateProfile = async (req, res) => {
         const updatedUser = await prisma.usuario.update({
             where: { id: userId },
             data: updateData,
-            select: { id: true, username: true, rol: true, activo: true, correo: true, telefono: true, direccion: true }
+            select: { id: true, username: true, nombre_completo: true, permisos: true, rol: true, activo: true, correo: true, telefono: true, direccion: true }
         });
 
-        // Regenerar token para mantener sesión activa
+        // Regenerar token preservando permisos para mantener sesión activa
         const newToken = jwt.sign(
-            { id: updatedUser.id, username: updatedUser.username, rol: updatedUser.rol },
+            { id: updatedUser.id, username: updatedUser.username, rol: updatedUser.rol, permisos: updatedUser.permisos },
             SECRET_KEY,
-            { expiresIn: '8h' }
+            { expiresIn: '30d' }
         );
 
         res.json({

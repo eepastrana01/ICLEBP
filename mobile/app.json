@@ -1,0 +1,34 @@
+{
+  "expo": {
+    "name": "Planner Pastoral",
+    "slug": "planner-pastoral-iclebp",
+    "version": "2.5.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#FFFFFF"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "hn.org.iclebp.planner"
+    },
+    "android": {
+      "package": "hn.org.iclebp.planner",
+      "versionCode": 25,
+      "adaptiveIcon": {
+        "backgroundColor": "#FFFFFF",
+        "foregroundImage": "./assets/android-icon-foreground.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "favicon": "./assets/icon.png"
+    },
+    "plugins": [
+      "expo-sharing"
+    ]
+  }
+}

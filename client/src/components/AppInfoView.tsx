@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { motion } from 'framer-motion';
 import { SPRING_FAST } from '../lib/animations';
+import { ApkDownloadButton } from './ApkDownloadButton';
 import {
   GitBranch,
   ExternalLink,
@@ -112,6 +113,9 @@ export default function AppInfoView() {
           </a>
         </div>
       </div>
+
+      {/* ========== DESCARGA DE APLICACIÓN MÓVIL ANDROID (APK) ========== */}
+      <ApkDownloadButton variant="info-banner" />
 
       {/* ========== SECCIÓN DE AUTOR (EDIS PASTRANA) ========== */}
       <motion.div
