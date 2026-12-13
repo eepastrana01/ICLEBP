@@ -4,16 +4,15 @@ import {
   StyleSheet,
   ScrollView,
   RefreshControl,
-  Modal as RNModal,
-  Pressable,
 } from 'react-native';
-import { Text, TextInput, TouchableRipple } from 'react-native-paper';
+import { Text } from 'react-native-paper';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import Animated, { FadeInDown, LinearTransition } from 'react-native-reanimated';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import api from '../lib/api';
 import { useAuth } from '../context/AuthContext';
-import { MD3_COLORS, CATEGORY_META } from '../theme/md3Theme';
+import { MD3_COLORS, CATEGORY_META, SOFT_SHADOW } from '../theme/md3Theme';
 import {
   MONTH_NAMES,
   DAY_NAMES_SHORT,
@@ -30,6 +29,11 @@ import {
   DatePickerField,
   ConfirmDialog,
   EmptyState,
+  SpringPressable,
+  FluidSegmentedControl,
+  FluidInput,
+  SmoothSheet,
+  SkeletonList,
 } from '../components/MD3Components';
 
 interface AgendaScreenProps {
@@ -46,7 +50,7 @@ export default function AgendaScreen({ onNavigate }: AgendaScreenProps) {
   const [statusFilter, setStatusFilter] = useState<'pendientes' | 'todas' | 'completadas'>('pendientes');
   const [search, setSearch] = useState('');
 
-  const [modalOpen, setModalOpen] = useState(false);
+  const [sheetOpen, setSheetOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<Actividad | null>(null);
   const [fecha, setFecha] = useState(toIsoDateString());
   const [titulo, setTitulo] = useState('');
@@ -72,7 +76,7 @@ export default function AgendaScreen({ onNavigate }: AgendaScreenProps) {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
       queryClient.invalidateQueries({ queryKey: ['actividades'] });
     },
-    onError: () => showToast('No se pudo cambiar el estado de la actividad', 'error'),
+    onError: () => showToast('No se pudo actualizar la actividad', 'error'),
   });
 
   const saveMutation = useMutation({
@@ -90,7 +94,7 @@ export default function AgendaScreen({ onNavigate }: AgendaScreenProps) {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['actividades'] });
-      setModalOpen(false);
+      setSheetOpen(false);
       showToast(
         editingItem ? 'Actividad actualizada' : 'Actividad agregada a la agenda',
         'success'
@@ -117,7 +121,7 @@ export default function AgendaScreen({ onNavigate }: AgendaScreenProps) {
     setTitulo('');
     setDetalles('');
     setCategoria('culto');
-    setModalOpen(true);
+    setSheetOpen(true);
   };
 
   const openEdit = (item: Actividad) => {
@@ -126,7 +130,7 @@ export default function AgendaScreen({ onNavigate }: AgendaScreenProps) {
     setTitulo(item.actividad);
     setDetalles(item.detalles || '');
     setCategoria(item.categoria || detectCategoryFromTitle(item.actividad));
-    setModalOpen(true);
+    setSheetOpen(true);
   };
 
   const groupedByMonth = useMemo(() => {
@@ -162,7 +166,7 @@ export default function AgendaScreen({ onNavigate }: AgendaScreenProps) {
     <View style={styles.container}>
       <ScreenHeader
         title="Agenda Pastoral"
-        subtitle={`Planificación anual ${selectedYear}`}
+        subtitle={`Calendario ministerial ${selectedYear}`}
         rightActionIcon={canWrite ? 'plus' : 'bulletin-board'}
         rightActionLabel={canWrite ? 'Nueva' : 'Cartelera'}
         onRightAction={canWrite ? openCreate : () => onNavigate('cartelera')}
@@ -170,105 +174,97 @@ export default function AgendaScreen({ onNavigate }: AgendaScreenProps) {
 
       <ScrollView
         contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}
         refreshControl={
-          <RefreshControl refreshing={isRefetching || isLoading} onRefresh={() => { refetch(); }} />
+          <RefreshControl
+            refreshing={isRefetching}
+            onRefresh={() => {
+              refetch();
+            }}
+            tintColor={MD3_COLORS.secondary}
+          />
         }
       >
-        {/* Acceso rápido a Cartelera Mensual + Selector de Año */}
+        {/* Barra Superior: Año + Acceso a Cartelera PDF */}
         <View style={styles.topBarRow}>
-          <View style={styles.yearControl}>
-            <TouchableRipple
-              borderless
+          <View style={[styles.yearControl, SOFT_SHADOW]}>
+            <SpringPressable
+              haptic
               style={styles.yearBtn}
               onPress={() => setSelectedYear((y) => y - 1)}
             >
-              <MaterialCommunityIcons name="chevron-left" size={24} color={MD3_COLORS.onSurface} />
-            </TouchableRipple>
+              <MaterialCommunityIcons name="chevron-left" size={22} color={MD3_COLORS.onSurface} />
+            </SpringPressable>
             <Text style={styles.yearLabel}>{selectedYear}</Text>
-            <TouchableRipple
-              borderless
+            <SpringPressable
+              haptic
               style={styles.yearBtn}
               onPress={() => setSelectedYear((y) => y + 1)}
             >
-              <MaterialCommunityIcons name="chevron-right" size={24} color={MD3_COLORS.onSurface} />
-            </TouchableRipple>
+              <MaterialCommunityIcons name="chevron-right" size={22} color={MD3_COLORS.onSurface} />
+            </SpringPressable>
           </View>
 
-          <TouchableRipple
-            borderless
+          <SpringPressable
+            haptic
             onPress={() => onNavigate('cartelera')}
-            style={styles.carteleraShortcut}
+            style={[styles.carteleraPill, SOFT_SHADOW]}
           >
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-              <MaterialCommunityIcons
-                name="file-pdf-box"
-                size={22}
-                color={MD3_COLORS.secondary}
-              />
-              <Text style={styles.carteleraShortcutText}>Cartelera PDF</Text>
-            </View>
-          </TouchableRipple>
+            <MaterialCommunityIcons
+              name="bulletin-board"
+              size={20}
+              color={MD3_COLORS.secondary}
+            />
+            <Text style={styles.carteleraPillTxt}>Cartelera PDF</Text>
+          </SpringPressable>
         </View>
 
-        {/* Buscador claro */}
-        <TextInput
-          mode="outlined"
+        <FluidInput
           value={search}
           onChangeText={setSearch}
           placeholder="Buscar culto o actividad..."
-          style={styles.searchInput}
-          outlineStyle={{ borderRadius: 16, borderColor: MD3_COLORS.outlineVariant }}
-          left={<TextInput.Icon icon="magnify" />}
-          right={
-            search ? <TextInput.Icon icon="close" onPress={() => setSearch('')} /> : null
-          }
+          icon="magnify"
+          rightIcon={search ? 'close-circle' : undefined}
+          onRightPress={() => setSearch('')}
+          compact
         />
 
-        {/* Filtro Segmentado Material Design 3 */}
-        <View style={styles.segmentedBar}>
-          {(
-            [
+        <View style={{ marginBottom: 18 }}>
+          <FluidSegmentedControl
+            value={statusFilter}
+            onChange={setStatusFilter}
+            options={[
               { key: 'pendientes', label: 'Pendientes' },
               { key: 'todas', label: 'Todas' },
               { key: 'completadas', label: 'Completadas' },
-            ] as const
-          ).map((tab) => {
-            const active = statusFilter === tab.key;
-            return (
-              <TouchableRipple
-                key={tab.key}
-                borderless
-                onPress={() => setStatusFilter(tab.key)}
-                style={[styles.segmentBtn, active && styles.segmentBtnActive]}
-              >
-                <Text style={[styles.segmentText, active && styles.segmentTextActive]}>
-                  {tab.label}
-                </Text>
-              </TouchableRipple>
-            );
-          })}
+            ]}
+          />
         </View>
 
-        {/* Listado por Mes */}
-        {groupedByMonth.length === 0 ? (
+        {isLoading ? (
+          <SkeletonList count={4} />
+        ) : groupedByMonth.length === 0 ? (
           <EmptyState
             icon="calendar-blank-outline"
-            title="Sin actividades para mostrar"
+            title="Sin actividades en esta vista"
             subtitle={
               statusFilter === 'pendientes'
-                ? 'No hay actividades pendientes en este período.'
-                : 'No se encontraron actividades con este filtro.'
+                ? 'Todo completado por ahora en este período.'
+                : 'No encontramos actividades con ese filtro.'
             }
           />
         ) : (
-          groupedByMonth.map((group) => (
-            <View key={group.monthIndex} style={styles.monthSection}>
+          groupedByMonth.map((group, gIdx) => (
+            <Animated.View
+              key={group.monthIndex}
+              entering={FadeInDown.duration(280).delay(Math.min(gIdx, 5) * 45)}
+              layout={LinearTransition.springify().damping(22)}
+              style={styles.monthSection}
+            >
               <View style={styles.monthHeaderRow}>
                 <Text style={styles.monthTitle}>{MONTH_NAMES[group.monthIndex]}</Text>
                 <View style={styles.monthCountBadge}>
-                  <Text style={styles.monthCountText}>
-                    {group.items.length} {group.items.length === 1 ? 'actividad' : 'actividades'}
-                  </Text>
+                  <Text style={styles.monthCountText}>{group.items.length}</Text>
                 </View>
               </View>
 
@@ -278,15 +274,20 @@ export default function AgendaScreen({ onNavigate }: AgendaScreenProps) {
                 const catMeta = CATEGORY_META[catKey] || CATEGORY_META.otro;
 
                 return (
-                  <View
+                  <Animated.View
                     key={act.id}
-                    style={[styles.actCard, act.completado && styles.actCardDone]}
+                    layout={LinearTransition.springify().damping(20)}
+                    style={[
+                      styles.actCard,
+                      SOFT_SHADOW,
+                      act.completado && styles.actCardDone,
+                    ]}
                   >
                     <View style={styles.actMainRow}>
-                      {/* Checkbox Circular Táctil de 46dp */}
                       {canWrite && (
-                        <TouchableRipple
-                          borderless
+                        <SpringPressable
+                          haptic
+                          scaleDown={0.85}
                           onPress={() =>
                             toggleMutation.mutate({
                               id: act.id,
@@ -300,27 +301,32 @@ export default function AgendaScreen({ onNavigate }: AgendaScreenProps) {
                         >
                           <MaterialCommunityIcons
                             name={act.completado ? 'check' : 'circle-outline'}
-                            size={24}
-                            color={act.completado ? '#FFFFFF' : MD3_COLORS.outline}
+                            size={22}
+                            color={act.completado ? '#FFFFFF' : '#CBD5E1'}
                           />
-                        </TouchableRipple>
+                        </SpringPressable>
                       )}
 
-                      {/* Insignia de Fecha Sobria MD3 */}
-                      <View style={styles.dateBox}>
-                        <Text style={styles.dateBoxDay}>{DAY_NAMES_SHORT[d.getDay()]}</Text>
-                        <Text style={styles.dateBoxNum}>
+                      <View style={[styles.dateBox, { backgroundColor: catMeta.bg }]}>
+                        <Text style={[styles.dateBoxDay, { color: catMeta.text }]}>
+                          {DAY_NAMES_SHORT[d.getDay()]}
+                        </Text>
+                        <Text style={[styles.dateBoxNum, { color: catMeta.text }]}>
                           {String(d.getDate()).padStart(2, '0')}
                         </Text>
                       </View>
 
-                      {/* Contenido */}
-                      <View style={{ flex: 1 }}>
+                      <SpringPressable
+                        onPress={canWrite ? () => openEdit(act) : undefined}
+                        style={{ flex: 1 }}
+                      >
                         <View style={styles.catChip}>
                           <View
                             style={[styles.catDot, { backgroundColor: catMeta.dot }]}
                           />
-                          <Text style={styles.catChipLabel}>{catMeta.label}</Text>
+                          <Text style={[styles.catChipLabel, { color: catMeta.text }]}>
+                            {catMeta.label}
+                          </Text>
                         </View>
 
                         <Text
@@ -335,180 +341,139 @@ export default function AgendaScreen({ onNavigate }: AgendaScreenProps) {
                         {act.detalles ? (
                           <Text style={styles.actDetails}>{act.detalles}</Text>
                         ) : null}
-                      </View>
-                    </View>
+                      </SpringPressable>
 
-                    {canWrite && (
-                      <View style={styles.cardFooterActions}>
-                        <TouchableRipple
-                          borderless
-                          onPress={() => openEdit(act)}
-                          style={styles.smallActionChip}
-                        >
-                          <View style={styles.smallActionInner}>
+                      {canWrite && (
+                        <View style={{ gap: 6 }}>
+                          <SpringPressable
+                            haptic
+                            onPress={() => openEdit(act)}
+                            style={styles.miniIconBtn}
+                          >
                             <MaterialCommunityIcons
                               name="pencil-outline"
                               size={18}
-                              color={MD3_COLORS.onSurface}
+                              color="#475569"
                             />
-                            <Text style={styles.smallActionText}>Editar</Text>
-                          </View>
-                        </TouchableRipple>
-
-                        <TouchableRipple
-                          borderless
-                          onPress={() => setDeleteTarget(act)}
-                          style={[
-                            styles.smallActionChip,
-                            { backgroundColor: MD3_COLORS.errorContainer },
-                          ]}
-                        >
-                          <View style={styles.smallActionInner}>
+                          </SpringPressable>
+                          <SpringPressable
+                            haptic
+                            onPress={() => setDeleteTarget(act)}
+                            style={[styles.miniIconBtn, { backgroundColor: '#FFF1F2' }]}
+                          >
                             <MaterialCommunityIcons
                               name="trash-can-outline"
                               size={18}
                               color={MD3_COLORS.error}
                             />
-                            <Text
-                              style={[styles.smallActionText, { color: MD3_COLORS.error }]}
-                            >
-                              Eliminar
-                            </Text>
-                          </View>
-                        </TouchableRipple>
-                      </View>
-                    )}
-                  </View>
+                          </SpringPressable>
+                        </View>
+                      )}
+                    </View>
+                  </Animated.View>
                 );
               })}
-            </View>
+            </Animated.View>
           ))
         )}
       </ScrollView>
 
-      {/* Modal Crear / Editar Actividad */}
-      <RNModal
-        visible={modalOpen}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setModalOpen(false)}
-      >
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>
-                {editingItem ? 'Editar Actividad' : 'Nueva Actividad'}
-              </Text>
-              <Pressable onPress={() => setModalOpen(false)} hitSlop={12}>
-                <MaterialCommunityIcons
-                  name="close"
-                  size={26}
-                  color={MD3_COLORS.onSurfaceVariant}
-                />
-              </Pressable>
+      <SmoothSheet
+        visible={sheetOpen}
+        onClose={() => setSheetOpen(false)}
+        title={editingItem ? 'Editar Actividad' : 'Nueva Actividad'}
+        subtitle="Planificación para el calendario congregacional"
+        footer={
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <View style={{ flex: 1 }}>
+              <ActionButton
+                label="Cancelar"
+                variant="tonal"
+                onPress={() => setSheetOpen(false)}
+                fullWidth
+              />
             </View>
-
-            <ScrollView showsVerticalScrollIndicator={false}>
-              <DatePickerField
-                label="Fecha de la actividad"
-                value={fecha}
-                onChange={setFecha}
+            <View style={{ flex: 1 }}>
+              <ActionButton
+                label="Guardar"
+                icon="check"
+                loading={saveMutation.isPending}
+                onPress={() => {
+                  if (!titulo.trim()) {
+                    showToast('Escribe el título de la actividad', 'error');
+                    return;
+                  }
+                  saveMutation.mutate();
+                }}
+                fullWidth
               />
-
-              <Text style={styles.inputLabel}>Nombre de la actividad</Text>
-              <TextInput
-                mode="outlined"
-                value={titulo}
-                onChangeText={setTitulo}
-                placeholder="Ej. Culto Dominical de Adoración"
-                style={styles.modalInput}
-                outlineStyle={{ borderRadius: 16 }}
-              />
-
-              <Text style={styles.inputLabel}>Categoría</Text>
-              <View style={styles.catGrid}>
-                {Object.entries(CATEGORY_META).map(([key, meta]) => {
-                  const active = categoria === key;
-                  return (
-                    <TouchableRipple
-                      key={key}
-                      borderless
-                      onPress={() => setCategoria(key)}
-                      style={[
-                        styles.catSelectChip,
-                        active && {
-                          backgroundColor: MD3_COLORS.primary,
-                          borderColor: MD3_COLORS.primary,
-                        },
-                      ]}
-                    >
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                        <MaterialCommunityIcons
-                          name={meta.icon as any}
-                          size={18}
-                          color={active ? '#FFFFFF' : meta.dot}
-                        />
-                        <Text
-                          style={[
-                            styles.catSelectText,
-                            active && { color: '#FFFFFF', fontWeight: '800' },
-                          ]}
-                        >
-                          {meta.label}
-                        </Text>
-                      </View>
-                    </TouchableRipple>
-                  );
-                })}
-              </View>
-
-              <Text style={styles.inputLabel}>Detalles u horario (Opcional)</Text>
-              <TextInput
-                mode="outlined"
-                value={detalles}
-                onChangeText={setDetalles}
-                placeholder="Ej. 9:30 AM • Traer ofrenda especial"
-                multiline
-                numberOfLines={2}
-                style={styles.modalInput}
-                outlineStyle={{ borderRadius: 16 }}
-              />
-            </ScrollView>
-
-            <View style={styles.modalActions}>
-              <View style={{ flex: 1 }}>
-                <ActionButton
-                  label="Cancelar"
-                  variant="tonal"
-                  onPress={() => setModalOpen(false)}
-                  fullWidth
-                />
-              </View>
-              <View style={{ flex: 1 }}>
-                <ActionButton
-                  label="Guardar"
-                  icon="check"
-                  loading={saveMutation.isPending}
-                  onPress={() => {
-                    if (!titulo.trim()) {
-                      showToast('Escribe el nombre de la actividad', 'error');
-                      return;
-                    }
-                    saveMutation.mutate();
-                  }}
-                  fullWidth
-                />
-              </View>
             </View>
           </View>
+        }
+      >
+        <DatePickerField
+          label="Fecha programada"
+          value={fecha}
+          onChange={setFecha}
+        />
+
+        <FluidInput
+          label="Título de la actividad"
+          value={titulo}
+          onChangeText={setTitulo}
+          placeholder="Ej. Culto Dominical de Adoración"
+          icon="calendar-edit"
+        />
+
+        <Text style={styles.inputLabel}>Categoría</Text>
+        <View style={styles.catGrid}>
+          {Object.entries(CATEGORY_META).map(([key, meta]) => {
+            const active = categoria === key;
+            return (
+              <SpringPressable
+                key={key}
+                haptic
+                onPress={() => setCategoria(key)}
+                style={[
+                  styles.catSelectChip,
+                  active && { backgroundColor: MD3_COLORS.primary },
+                ]}
+              >
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                  <MaterialCommunityIcons
+                    name={meta.icon as any}
+                    size={17}
+                    color={active ? '#FFFFFF' : meta.dot}
+                  />
+                  <Text
+                    style={[
+                      styles.catSelectText,
+                      active && { color: '#FFFFFF', fontWeight: '800' },
+                    ]}
+                  >
+                    {meta.label}
+                  </Text>
+                </View>
+              </SpringPressable>
+            );
+          })}
         </View>
-      </RNModal>
+
+        <FluidInput
+          label="Detalles u horario (Opcional)"
+          value={detalles}
+          onChangeText={setDetalles}
+          placeholder="Ej. 9:30 AM • Santa Cena"
+          icon="text-short"
+          multiline
+        />
+      </SmoothSheet>
 
       <ConfirmDialog
         visible={Boolean(deleteTarget)}
         title="Eliminar actividad"
-        message={`¿Seguro que deseas eliminar "${deleteTarget?.actividad}" de la agenda?`}
-        confirmLabel="Sí, eliminar"
+        message={`¿Deseas retirar "${deleteTarget?.actividad}" del calendario pastoral?`}
+        confirmLabel="Eliminar"
         danger
         onCancel={() => setDeleteTarget(null)}
         onConfirm={() => deleteTarget && deleteMutation.mutate(deleteTarget.id)}
@@ -519,7 +484,7 @@ export default function AgendaScreen({ onNavigate }: AgendaScreenProps) {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: MD3_COLORS.background },
-  content: { padding: 16, paddingBottom: 36 },
+  content: { paddingHorizontal: 18, paddingTop: 6, paddingBottom: 120 },
   topBarRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -531,104 +496,78 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: MD3_COLORS.outlineVariant,
+    borderRadius: 18,
     padding: 4,
+    borderWidth: 1,
+    borderColor: MD3_COLORS.hairline,
   },
   yearBtn: {
-    width: 42,
-    height: 42,
-    borderRadius: 12,
+    width: 40,
+    height: 40,
+    borderRadius: 13,
     alignItems: 'center',
     justifyContent: 'center',
+    backgroundColor: '#F8FAFC',
   },
   yearLabel: {
-    fontSize: 18,
+    fontSize: 17.5,
     fontWeight: '900',
     color: MD3_COLORS.onSurface,
-    paddingHorizontal: 12,
-  },
-  carteleraShortcut: {
-    backgroundColor: MD3_COLORS.secondaryContainer,
-    borderRadius: 16,
     paddingHorizontal: 14,
-    height: 50,
-    justifyContent: 'center',
   },
-  carteleraShortcutText: {
-    fontSize: 14,
+  carteleraPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 18,
+    paddingHorizontal: 15,
+    height: 48,
+    borderWidth: 1,
+    borderColor: MD3_COLORS.hairline,
+  },
+  carteleraPillTxt: {
+    fontSize: 13.5,
     fontWeight: '800',
     color: MD3_COLORS.secondary,
   },
-  searchInput: {
-    backgroundColor: '#FFFFFF',
-    marginBottom: 12,
-    fontSize: 16,
-  },
-  segmentedBar: {
-    flexDirection: 'row',
-    backgroundColor: '#E2E8F0',
-    borderRadius: 16,
-    padding: 4,
-    marginBottom: 18,
-  },
-  segmentBtn: {
-    flex: 1,
-    minHeight: 44,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  segmentBtnActive: {
-    backgroundColor: '#FFFFFF',
-    elevation: 1,
-  },
-  segmentText: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: MD3_COLORS.onSurfaceVariant,
-  },
-  segmentTextActive: {
-    color: MD3_COLORS.onSurface,
-    fontWeight: '800',
-  },
   monthSection: {
-    marginBottom: 20,
+    marginBottom: 22,
   },
   monthHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    gap: 8,
     marginBottom: 10,
+    marginLeft: 2,
   },
   monthTitle: {
-    fontSize: 20,
+    fontSize: 19,
     fontWeight: '900',
     color: MD3_COLORS.onSurface,
+    letterSpacing: -0.3,
   },
   monthCountBadge: {
     backgroundColor: '#E2E8F0',
-    paddingHorizontal: 10,
-    paddingVertical: 4,
+    paddingHorizontal: 9,
+    paddingVertical: 2,
     borderRadius: 10,
   },
   monthCountText: {
     fontSize: 12,
     fontWeight: '800',
-    color: MD3_COLORS.onSurfaceVariant,
+    color: '#475569',
   },
   actCard: {
     backgroundColor: '#FFFFFF',
-    borderRadius: 20,
-    borderWidth: 1.2,
-    borderColor: MD3_COLORS.outlineVariant,
+    borderRadius: 24,
+    borderWidth: 1,
+    borderColor: MD3_COLORS.hairline,
     padding: 15,
-    marginBottom: 10,
+    marginBottom: 11,
   },
   actCardDone: {
-    backgroundColor: '#F8FAFC',
-    opacity: 0.78,
+    opacity: 0.7,
   },
   actMainRow: {
     flexDirection: 'row',
@@ -636,12 +575,12 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   checkCircle: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    borderWidth: 1.8,
-    borderColor: MD3_COLORS.outline,
-    backgroundColor: '#FFFFFF',
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    borderWidth: 1.5,
+    borderColor: '#CBD5E1',
+    backgroundColor: '#F8FAFC',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -650,144 +589,84 @@ const styles = StyleSheet.create({
     borderColor: MD3_COLORS.tertiary,
   },
   dateBox: {
-    width: 56,
-    height: 56,
-    borderRadius: 15,
-    backgroundColor: '#F1F5F9',
+    width: 54,
+    height: 54,
+    borderRadius: 17,
     alignItems: 'center',
     justifyContent: 'center',
   },
   dateBoxDay: {
-    fontSize: 11,
+    fontSize: 10,
     fontWeight: '800',
-    color: MD3_COLORS.onSurfaceVariant,
   },
   dateBoxNum: {
-    fontSize: 20,
+    fontSize: 19,
     fontWeight: '900',
-    color: MD3_COLORS.onSurface,
   },
   catChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    alignSelf: 'flex-start',
-    backgroundColor: '#F1F5F9',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 8,
-    gap: 6,
-    marginBottom: 4,
+    gap: 5,
+    marginBottom: 3,
   },
   catDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
   },
   catChipLabel: {
     fontSize: 11,
     fontWeight: '800',
-    color: MD3_COLORS.onSurfaceVariant,
     textTransform: 'uppercase',
+    letterSpacing: 0.5,
   },
   actTitle: {
-    fontSize: 17,
+    fontSize: 16.5,
     fontWeight: '800',
     color: MD3_COLORS.onSurface,
-    lineHeight: 22,
+    lineHeight: 21,
   },
   actTitleDone: {
     textDecorationLine: 'line-through',
-    color: MD3_COLORS.textMuted,
+    color: '#94A3B8',
   },
   actDetails: {
-    fontSize: 14,
-    color: MD3_COLORS.onSurfaceVariant,
-    marginTop: 3,
-    lineHeight: 19,
+    fontSize: 13.5,
+    color: MD3_COLORS.textMuted,
+    marginTop: 2,
+    lineHeight: 18,
   },
-  cardFooterActions: {
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
-    gap: 8,
-    marginTop: 12,
-    paddingTop: 10,
-    borderTopWidth: 1,
-    borderTopColor: '#F1F5F9',
-  },
-  smallActionChip: {
+  miniIconBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 11,
     backgroundColor: '#F1F5F9',
-    paddingHorizontal: 14,
-    minHeight: 40,
-    borderRadius: 12,
+    alignItems: 'center',
     justifyContent: 'center',
   },
-  smallActionInner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  smallActionText: {
-    fontSize: 13,
-    fontWeight: '800',
-    color: MD3_COLORS.onSurface,
-  },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.55)',
-    justifyContent: 'flex-end',
-  },
-  modalCard: {
-    backgroundColor: '#FFFFFF',
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
-    padding: 22,
-    maxHeight: '90%',
-  },
-  modalHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 16,
-  },
-  modalTitle: {
-    fontSize: 21,
-    fontWeight: '900',
-    color: MD3_COLORS.onSurface,
-  },
   inputLabel: {
-    fontSize: 14,
+    fontSize: 13.5,
     fontWeight: '800',
-    color: MD3_COLORS.onSurface,
-    marginBottom: 6,
-  },
-  modalInput: {
-    backgroundColor: '#F8FAFC',
-    fontSize: 16,
-    marginBottom: 14,
+    color: '#334155',
+    marginBottom: 8,
+    marginLeft: 2,
   },
   catGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 8,
-    marginBottom: 14,
+    marginBottom: 16,
   },
   catSelectChip: {
-    paddingHorizontal: 12,
-    height: 44,
-    borderRadius: 12,
-    borderWidth: 1.2,
-    borderColor: MD3_COLORS.outlineVariant,
-    backgroundColor: '#F8FAFC',
+    paddingHorizontal: 13,
+    height: 42,
+    borderRadius: 14,
+    backgroundColor: '#F1F5F9',
     justifyContent: 'center',
   },
   catSelectText: {
-    fontSize: 14,
+    fontSize: 13.5,
     fontWeight: '700',
     color: MD3_COLORS.onSurface,
-  },
-  modalActions: {
-    flexDirection: 'row',
-    gap: 10,
-    marginTop: 10,
   },
 });

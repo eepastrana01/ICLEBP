@@ -4,17 +4,23 @@ import {
   StyleSheet,
   ScrollView,
   RefreshControl,
-  Modal as RNModal,
-  Pressable,
 } from 'react-native';
-import { Text, TextInput, TouchableRipple } from 'react-native-paper';
+import { Text } from 'react-native-paper';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import Animated, { FadeInDown } from 'react-native-reanimated';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import api from '../lib/api';
 import { useAuth } from '../context/AuthContext';
-import { MD3_COLORS } from '../theme/md3Theme';
+import { MD3_COLORS, SOFT_SHADOW } from '../theme/md3Theme';
 import { canWriteModule, type MiembroEquipo } from '../types/models';
-import { ScreenHeader, ActionButton } from '../components/MD3Components';
+import {
+  ScreenHeader,
+  ActionButton,
+  FluidInput,
+  SmoothSheet,
+  SpringPressable,
+  SkeletonList,
+} from '../components/MD3Components';
 
 const NIVELES_META: Record<
   number,
@@ -24,43 +30,43 @@ const NIVELES_META: Record<
     titulo: 'Liderazgo Pastoral',
     subtitulo: 'Pastores principales y dirección espiritual',
     icon: 'star-circle',
-    color: '#B45309',
-    bg: '#FEF3C7',
+    color: '#D97706',
+    bg: '#FFFBEB',
   },
   2: {
     titulo: 'Presidencia de Congregación',
     subtitulo: 'Presidencia y enlace congregacional',
     icon: 'shield-check',
-    color: '#1E3A8A',
-    bg: '#DBEAFE',
+    color: '#1D4ED8',
+    bg: '#EFF6FF',
   },
   3: {
     titulo: 'Directiva Oficial',
     subtitulo: 'Administración, secretaría, tesorería y fiscalía',
     icon: 'briefcase-outline',
     color: '#0F172A',
-    bg: '#E2E8F0',
+    bg: '#F1F5F9',
   },
   4: {
     titulo: 'Coordinadores de Ministerios',
     subtitulo: 'Líderes de grupos y ministerios congregacionales',
-    icon: 'account-group',
-    color: '#047857',
-    bg: '#D1FAE5',
+    icon: 'account-group-outline',
+    color: '#059669',
+    bg: '#ECFDF5',
   },
   5: {
     titulo: 'Cuerpo de Vocales',
     subtitulo: 'Vocales y apoyo al consejo pastoral',
     icon: 'microphone-outline',
-    color: '#0369A1',
-    bg: '#E0F2FE',
+    color: '#0284C7',
+    bg: '#F0F9FF',
   },
   6: {
     titulo: 'Soporte y Logística',
     subtitulo: 'Infraestructura técnica, tecnología y operaciones',
     icon: 'wrench-outline',
-    color: '#6D28D9',
-    bg: '#EDE9FE',
+    color: '#7C3AED',
+    bg: '#F5F3FF',
   },
 };
 
@@ -116,142 +122,145 @@ export default function TeamScreen({ onBack }: { onBack: () => void }) {
 
       <ScrollView
         contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}
         refreshControl={
-          <RefreshControl refreshing={isRefetching || isLoading} onRefresh={() => { refetch(); }} />
+          <RefreshControl
+            refreshing={isRefetching}
+            onRefresh={() => {
+              refetch();
+            }}
+            tintColor={MD3_COLORS.secondary}
+          />
         }
       >
-        {[1, 2, 3, 4, 5, 6].map((nivel) => {
-          const items = equipo.filter((x) => x.nivel === nivel);
-          if (items.length === 0) return null;
-          const meta = NIVELES_META[nivel];
+        {isLoading ? (
+          <SkeletonList count={4} />
+        ) : (
+          [1, 2, 3, 4, 5, 6].map((nivel, idx) => {
+            const items = equipo.filter((x) => x.nivel === nivel);
+            if (items.length === 0) return null;
+            const meta = NIVELES_META[nivel];
 
-          return (
-            <View key={nivel} style={styles.levelBlock}>
-              <View style={styles.levelHeader}>
-                <View style={[styles.levelIcon, { backgroundColor: meta.bg }]}>
-                  <MaterialCommunityIcons
-                    name={meta.icon as any}
-                    size={24}
-                    color={meta.color}
-                  />
+            return (
+              <Animated.View
+                key={nivel}
+                entering={FadeInDown.duration(280).delay(idx * 45)}
+                style={styles.levelBlock}
+              >
+                <View style={styles.levelHeader}>
+                  <View style={[styles.levelIcon, { backgroundColor: meta.bg }]}>
+                    <MaterialCommunityIcons
+                      name={meta.icon as any}
+                      size={22}
+                      color={meta.color}
+                    />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.levelTitle}>{meta.titulo}</Text>
+                    <Text style={styles.levelSub}>{meta.subtitulo}</Text>
+                  </View>
                 </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.levelTitle}>{meta.titulo}</Text>
-                  <Text style={styles.levelSub}>{meta.subtitulo}</Text>
-                </View>
-              </View>
 
-              {items.map((item) => {
-                const unassigned = item.nombre === 'Por asignar';
-                return (
-                  <View key={item.id} style={styles.card}>
-                    <View style={styles.cardInner}>
-                      <View style={{ flex: 1 }}>
-                        <Text style={[styles.roleBadge, { color: meta.color }]}>
-                          {item.cargo}
-                        </Text>
-                        <Text
+                <View style={[styles.groupCard, SOFT_SHADOW]}>
+                  {items.map((item, i) => {
+                    const unassigned = item.nombre === 'Por asignar';
+                    return (
+                      <SpringPressable
+                        key={item.id}
+                        haptic={canWrite}
+                        disabled={!canWrite}
+                        onPress={() => openEdit(item)}
+                      >
+                        <View
                           style={[
-                            styles.personName,
-                            unassigned && { color: MD3_COLORS.textMuted, fontStyle: 'italic' },
+                            styles.rowItem,
+                            i > 0 && styles.rowDivider,
                           ]}
                         >
-                          {item.nombre}
-                        </Text>
-                      </View>
-
-                      {canWrite && (
-                        <TouchableRipple
-                          borderless
-                          onPress={() => openEdit(item)}
-                          style={styles.editBtn}
-                        >
-                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-                            <MaterialCommunityIcons
-                              name="pencil-outline"
-                              size={18}
-                              color={MD3_COLORS.onSurface}
-                            />
-                            <Text style={styles.editTxt}>Asignar</Text>
+                          <View style={{ flex: 1 }}>
+                            <Text style={[styles.roleBadge, { color: meta.color }]}>
+                              {item.cargo}
+                            </Text>
+                            <Text
+                              style={[
+                                styles.personName,
+                                unassigned && { color: '#94A3B8', fontStyle: 'italic' },
+                              ]}
+                            >
+                              {item.nombre}
+                            </Text>
                           </View>
-                        </TouchableRipple>
-                      )}
-                    </View>
-                  </View>
-                );
-              })}
-            </View>
-          );
-        })}
+
+                          {canWrite && (
+                            <View style={styles.editPill}>
+                              <MaterialCommunityIcons
+                                name="pencil-outline"
+                                size={16}
+                                color={MD3_COLORS.onSurface}
+                              />
+                              <Text style={styles.editTxt}>Asignar</Text>
+                            </View>
+                          )}
+                        </View>
+                      </SpringPressable>
+                    );
+                  })}
+                </View>
+              </Animated.View>
+            );
+          })
+        )}
       </ScrollView>
 
-      <RNModal
+      <SmoothSheet
         visible={Boolean(editing)}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setEditing(null)}
-      >
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Asignar Cargo Ministerial</Text>
-              <Pressable onPress={() => setEditing(null)} hitSlop={12}>
-                <MaterialCommunityIcons
-                  name="close"
-                  size={26}
-                  color={MD3_COLORS.onSurfaceVariant}
-                />
-              </Pressable>
+        onClose={() => setEditing(null)}
+        title="Asignar Cargo Ministerial"
+        subtitle="Directiva y liderazgo de ICLEBP"
+        footer={
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <View style={{ flex: 1 }}>
+              <ActionButton
+                label="Cancelar"
+                variant="tonal"
+                onPress={() => setEditing(null)}
+                fullWidth
+              />
             </View>
-
-            <Text style={styles.label}>Título del Cargo</Text>
-            <TextInput
-              mode="outlined"
-              value={cargo}
-              onChangeText={setCargo}
-              style={styles.input}
-              outlineStyle={{ borderRadius: 16 }}
-            />
-
-            <Text style={styles.label}>Persona Asignada (vacío = Por asignar)</Text>
-            <TextInput
-              mode="outlined"
-              value={nombre}
-              onChangeText={setNombre}
-              placeholder="Nombre completo del hermano(a)"
-              style={styles.input}
-              outlineStyle={{ borderRadius: 16 }}
-            />
-
-            <View style={{ flexDirection: 'row', gap: 10, marginTop: 8 }}>
-              <View style={{ flex: 1 }}>
-                <ActionButton
-                  label="Cancelar"
-                  variant="tonal"
-                  onPress={() => setEditing(null)}
-                  fullWidth
-                />
-              </View>
-              <View style={{ flex: 1 }}>
-                <ActionButton
-                  label="Guardar"
-                  icon="check"
-                  loading={updateMutation.isPending}
-                  onPress={() => updateMutation.mutate()}
-                  fullWidth
-                />
-              </View>
+            <View style={{ flex: 1 }}>
+              <ActionButton
+                label="Guardar"
+                icon="check"
+                loading={updateMutation.isPending}
+                onPress={() => updateMutation.mutate()}
+                fullWidth
+              />
             </View>
           </View>
-        </View>
-      </RNModal>
+        }
+      >
+        <FluidInput
+          label="Título del Cargo"
+          value={cargo}
+          onChangeText={setCargo}
+          icon="badge-account-outline"
+        />
+
+        <FluidInput
+          label="Persona Asignada (vacío = Por asignar)"
+          value={nombre}
+          onChangeText={setNombre}
+          placeholder="Nombre completo del hermano(a)"
+          icon="account-outline"
+        />
+      </SmoothSheet>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: MD3_COLORS.background },
-  content: { padding: 16, paddingBottom: 40 },
+  content: { paddingHorizontal: 18, paddingTop: 6, paddingBottom: 40 },
   levelBlock: { marginBottom: 22 },
   levelHeader: {
     flexDirection: 'row',
@@ -260,62 +269,49 @@ const styles = StyleSheet.create({
     marginBottom: 10,
   },
   levelIcon: {
-    width: 48,
-    height: 48,
+    width: 44,
+    height: 44,
     borderRadius: 15,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  levelTitle: { fontSize: 18, fontWeight: '900', color: MD3_COLORS.onSurface },
-  levelSub: { fontSize: 13, color: MD3_COLORS.onSurfaceVariant },
-  card: {
+  levelTitle: { fontSize: 17.5, fontWeight: '900', color: MD3_COLORS.onSurface },
+  levelSub: { fontSize: 12.5, color: MD3_COLORS.textMuted },
+  groupCard: {
     backgroundColor: '#FFFFFF',
-    borderRadius: 18,
-    borderWidth: 1.2,
-    borderColor: MD3_COLORS.outlineVariant,
-    padding: 16,
-    marginBottom: 8,
+    borderRadius: 24,
+    borderWidth: 1,
+    borderColor: MD3_COLORS.hairline,
+    overflow: 'hidden',
   },
-  cardInner: {
+  rowItem: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    paddingHorizontal: 18,
+    paddingVertical: 15,
     gap: 12,
   },
+  rowDivider: {
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(15,23,42,0.045)',
+  },
   roleBadge: {
-    fontSize: 12,
+    fontSize: 11.5,
     fontWeight: '800',
     textTransform: 'uppercase',
-    letterSpacing: 0.5,
-    marginBottom: 3,
+    letterSpacing: 0.6,
+    marginBottom: 2,
   },
-  personName: { fontSize: 17, fontWeight: '800', color: MD3_COLORS.onSurface },
-  editBtn: {
-    backgroundColor: MD3_COLORS.surfaceVariant,
-    paddingHorizontal: 14,
-    height: 42,
-    borderRadius: 12,
-    justifyContent: 'center',
-  },
-  editTxt: { fontSize: 13, fontWeight: '800', color: MD3_COLORS.onSurface },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(15,23,42,0.55)',
-    justifyContent: 'center',
-    padding: 18,
-  },
-  modalCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 26,
-    padding: 22,
-  },
-  modalHeader: {
+  personName: { fontSize: 16.5, fontWeight: '800', color: MD3_COLORS.onSurface },
+  editPill: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 14,
+    gap: 5,
+    backgroundColor: '#F4F6FA',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 12,
   },
-  modalTitle: { fontSize: 19, fontWeight: '900', color: MD3_COLORS.onSurface },
-  label: { fontSize: 14, fontWeight: '800', color: MD3_COLORS.onSurface, marginBottom: 6 },
-  input: { backgroundColor: '#F8FAFC', fontSize: 16, marginBottom: 14 },
+  editTxt: { fontSize: 12.5, fontWeight: '800', color: MD3_COLORS.onSurface },
 });

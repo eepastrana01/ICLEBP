@@ -2,17 +2,16 @@ import React, { useState, useMemo } from 'react';
 import {
   View,
   StyleSheet,
-  ScrollView,
+  FlatList,
   RefreshControl,
-  Modal as RNModal,
-  Pressable,
+  ScrollView,
 } from 'react-native';
-import { Text, TextInput, TouchableRipple, Switch } from 'react-native-paper';
+import { Text, Switch } from 'react-native-paper';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { MaterialCommunityIcons } from '@expo/vector-icons';
+import Animated, { FadeInDown } from 'react-native-reanimated';
 import api from '../lib/api';
 import { useAuth } from '../context/AuthContext';
-import { MD3_COLORS } from '../theme/md3Theme';
+import { MD3_COLORS, SOFT_SHADOW } from '../theme/md3Theme';
 import {
   canWriteModule,
   formatReadableDate,
@@ -26,26 +25,26 @@ import {
   DatePickerField,
   ConfirmDialog,
   EmptyState,
+  FluidInput,
+  FluidSegmentedControl,
+  SmoothSheet,
+  SpringPressable,
+  SkeletonList,
 } from '../components/MD3Components';
 import { shareBaptismCertificatePdf } from '../lib/pdfGenerator';
 
-interface BaptismsScreenProps {
-  onBack: () => void;
-}
-
-export default function BaptismsScreen({ onBack }: BaptismsScreenProps) {
+export default function BaptismsScreen({ onBack }: { onBack: () => void }) {
   const queryClient = useQueryClient();
   const { user, showToast } = useAuth();
   const canWrite = canWriteModule(user, 'bautismos');
 
   const [search, setSearch] = useState('');
   const [filterType, setFilterType] = useState<'todos' | 'original' | 'reposicion'>('todos');
-  const [modalOpen, setModalOpen] = useState(false);
+  const [sheetOpen, setSheetOpen] = useState(false);
   const [editing, setEditing] = useState<Bautismo | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Bautismo | null>(null);
   const [pdfGeneratingId, setPdfGeneratingId] = useState<number | null>(null);
 
-  // Form fields
   const [numeroRegistro, setNumeroRegistro] = useState('');
   const [nombrePersona, setNombrePersona] = useState('');
   const [genero, setGenero] = useState<'M' | 'F'>('M');
@@ -95,7 +94,8 @@ export default function BaptismsScreen({ onBack }: BaptismsScreenProps) {
     setNotaReposicion('');
     setMiembroId(null);
     setNumeroRegistro('');
-    setModalOpen(true);
+    setShowMemberPicker(false);
+    setSheetOpen(true);
 
     try {
       const res = await api.get('/bautismos/next-registro');
@@ -125,7 +125,8 @@ export default function BaptismsScreen({ onBack }: BaptismsScreenProps) {
     setEsReposicion(Boolean(b.es_reposicion));
     setNotaReposicion(b.nota_reposicion || '');
     setMiembroId(b.miembro_id || null);
-    setModalOpen(true);
+    setShowMemberPicker(false);
+    setSheetOpen(true);
   };
 
   const saveMutation = useMutation({
@@ -154,9 +155,9 @@ export default function BaptismsScreen({ onBack }: BaptismsScreenProps) {
     onSuccess: async (res) => {
       queryClient.invalidateQueries({ queryKey: ['bautismos'] });
       queryClient.invalidateQueries({ queryKey: ['miembros'] });
-      setModalOpen(false);
+      setSheetOpen(false);
       showToast(
-        editing ? 'Acta de bautismo actualizada' : 'Acta de bautismo registrada',
+        editing ? 'Acta de bautismo actualizada' : 'Acta registrada con éxito',
         'success'
       );
       if (!editing && res.data) {
@@ -211,350 +212,309 @@ export default function BaptismsScreen({ onBack }: BaptismsScreenProps) {
     <View style={styles.container}>
       <ScreenHeader
         title="Fe de Bautismo"
-        subtitle={`${bautismos.length} actas sacramentales`}
+        subtitle={`${bautismos.length} registros sacramentales`}
         onBack={onBack}
         rightActionIcon={canWrite ? 'plus' : undefined}
-        rightActionLabel={canWrite ? 'Nueva Acta' : undefined}
+        rightActionLabel={canWrite ? 'Nueva' : undefined}
         onRightAction={canWrite ? openCreate : undefined}
       />
 
-      <ScrollView
+      <FlatList
+        data={isLoading ? [] : filtered}
+        keyExtractor={(item) => String(item.id)}
+        showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.content}
         refreshControl={
-          <RefreshControl refreshing={isRefetching || isLoading} onRefresh={() => { refetch(); }} />
-        }
-      >
-        <TextInput
-          mode="outlined"
-          value={search}
-          onChangeText={setSearch}
-          placeholder="Buscar por bautizado, N° registro o pastor..."
-          style={styles.search}
-          outlineStyle={{ borderRadius: 16, borderColor: MD3_COLORS.outlineVariant }}
-          left={<TextInput.Icon icon="magnify" />}
-          right={search ? <TextInput.Icon icon="close" onPress={() => setSearch('')} /> : null}
-        />
-
-        <View style={styles.segmented}>
-          {(
-            [
-              { k: 'todos', l: 'Todas' },
-              { k: 'original', l: 'Originales' },
-              { k: 'reposicion', l: 'Reposición' },
-            ] as const
-          ).map((t) => {
-            const active = filterType === t.k;
-            return (
-              <TouchableRipple
-                key={t.k}
-                borderless
-                onPress={() => setFilterType(t.k)}
-                style={[styles.segBtn, active && styles.segBtnActive]}
-              >
-                <Text style={[styles.segTxt, active && styles.segTxtActive]}>{t.l}</Text>
-              </TouchableRipple>
-            );
-          })}
-        </View>
-
-        {filtered.length === 0 ? (
-          <EmptyState
-            icon="script-text-outline"
-            title="Sin registros de bautismo"
-            subtitle="No se encontraron actas con este criterio."
+          <RefreshControl
+            refreshing={isRefetching}
+            onRefresh={() => {
+              refetch();
+            }}
+            tintColor={MD3_COLORS.secondary}
           />
-        ) : (
-          filtered.map((b) => (
-            <View key={b.id} style={styles.card}>
-              <View style={styles.cardTop}>
-                <View style={styles.regPill}>
-                  <Text style={styles.regPillText}>Reg. #{b.numero_registro}</Text>
-                </View>
-                {b.es_reposicion && (
-                  <View style={styles.repoPill}>
-                    <Text style={styles.repoPillText}>Reposición</Text>
-                  </View>
-                )}
-              </View>
+        }
+        ListHeaderComponent={
+          <View>
+            <FluidInput
+              value={search}
+              onChangeText={setSearch}
+              placeholder="Buscar bautizado, N° registro o pastor..."
+              icon="magnify"
+              rightIcon={search ? 'close-circle' : undefined}
+              onRightPress={() => setSearch('')}
+              compact
+            />
 
-              <Text style={styles.personName}>{b.nombre_persona}</Text>
-              <Text style={styles.metaText}>
-                Bautizado: {formatReadableDate(b.fecha_bautismo)}
-              </Text>
-              <Text style={styles.metaText}>Pastor: {b.pastor_oficiante}</Text>
-              {b.padre || b.madre ? (
-                <Text style={styles.metaSub}>
-                  Padres: {[b.padre, b.madre].filter(Boolean).join(' y ')}
-                </Text>
-              ) : null}
-
-              <View style={styles.actionsRow}>
-                <View style={{ flex: 1 }}>
-                  <ActionButton
-                    label="Certificado PDF"
-                    icon="file-pdf-box"
-                    variant="secondary"
-                    compact
-                    loading={pdfGeneratingId === b.id}
-                    onPress={() => handleSharePdf(b)}
-                    fullWidth
-                  />
-                </View>
-                {canWrite && (
-                  <>
-                    <ActionButton
-                      label="Editar"
-                      icon="pencil-outline"
-                      variant="tonal"
-                      compact
-                      onPress={() => openEdit(b)}
-                    />
-                    <ActionButton
-                      label=""
-                      icon="trash-can-outline"
-                      variant="danger"
-                      compact
-                      onPress={() => setDeleteTarget(b)}
-                    />
-                  </>
-                )}
-              </View>
-            </View>
-          ))
-        )}
-      </ScrollView>
-
-      {/* Modal Crear / Editar Acta de Bautismo */}
-      <RNModal
-        visible={modalOpen}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setModalOpen(false)}
-      >
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalSheet}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>
-                {editing ? 'Editar Acta Bautismal' : 'Nueva Fe de Bautismo'}
-              </Text>
-              <Pressable onPress={() => setModalOpen(false)} hitSlop={12}>
-                <MaterialCommunityIcons
-                  name="close"
-                  size={26}
-                  color={MD3_COLORS.onSurfaceVariant}
-                />
-              </Pressable>
+            <View style={{ marginBottom: 16 }}>
+              <FluidSegmentedControl
+                value={filterType}
+                onChange={setFilterType}
+                options={[
+                  { key: 'todos', label: 'Todas' },
+                  { key: 'original', label: 'Originales' },
+                  { key: 'reposicion', label: 'Reposición' },
+                ]}
+              />
             </View>
 
-            <ScrollView showsVerticalScrollIndicator={false}>
-              {!editing && miembros.length > 0 && (
-                <View style={{ marginBottom: 14 }}>
-                  <ActionButton
-                    label={
-                      showMemberPicker
-                        ? 'Ocultar lista de miembros'
-                        : 'Autocompletar desde Miembros'
-                    }
-                    icon="account-arrow-down-outline"
-                    variant="tonal"
-                    compact
-                    fullWidth
-                    onPress={() => setShowMemberPicker((v) => !v)}
-                  />
-                  {showMemberPicker && (
-                    <ScrollView style={styles.memberPickerBox} nestedScrollEnabled>
-                      {miembros.map((m) => (
-                        <TouchableRipple
-                          key={m.id}
-                          onPress={() => {
-                            setMiembroId(m.id);
-                            setNombrePersona(m.nombre);
-                            if (m.fecha_nacimiento) {
-                              setFechaNac(m.fecha_nacimiento.split('T')[0]);
-                            }
-                            setShowMemberPicker(false);
-                          }}
-                          style={styles.memberPickRow}
-                        >
-                          <Text style={{ fontSize: 15, fontWeight: '700' }}>{m.nombre}</Text>
-                        </TouchableRipple>
-                      ))}
-                    </ScrollView>
-                  )}
+            {isLoading && <SkeletonList count={3} />}
+          </View>
+        }
+        ListEmptyComponent={
+          !isLoading ? (
+            <EmptyState
+              icon="script-text-outline"
+              title="Sin actas en esta vista"
+              subtitle="No encontramos registros con ese criterio."
+            />
+          ) : undefined
+        }
+        renderItem={({ item: b, index }) => (
+          <Animated.View
+            entering={FadeInDown.duration(260).delay(Math.min(index, 6) * 35)}
+            style={[styles.card, SOFT_SHADOW]}
+          >
+            <View style={styles.cardTop}>
+              <View style={styles.regPill}>
+                <Text style={styles.regPillText}>Registro #{b.numero_registro}</Text>
+              </View>
+              {b.es_reposicion && (
+                <View style={styles.repoPill}>
+                  <Text style={styles.repoPillText}>Reposición</Text>
                 </View>
               )}
+            </View>
 
-              <Text style={styles.label}>N° de Registro Oficial</Text>
-              <TextInput
-                mode="outlined"
-                value={numeroRegistro}
-                onChangeText={setNumeroRegistro}
-                placeholder="Ej. 045"
-                style={styles.input}
-                outlineStyle={{ borderRadius: 16 }}
-              />
+            <Text style={styles.personName}>{b.nombre_persona}</Text>
+            <Text style={styles.metaText}>
+              Bautismo: {formatReadableDate(b.fecha_bautismo)}
+            </Text>
+            <Text style={styles.metaText}>Ofició: {b.pastor_oficiante}</Text>
+            {b.padre || b.madre ? (
+              <Text style={styles.metaSub}>
+                Padres: {[b.padre, b.madre].filter(Boolean).join(' y ')}
+              </Text>
+            ) : null}
 
-              <Text style={styles.label}>Nombre Completo del Bautizado(a)</Text>
-              <TextInput
-                mode="outlined"
-                value={nombrePersona}
-                onChangeText={setNombrePersona}
-                placeholder="Nombre completo según partida"
-                style={styles.input}
-                outlineStyle={{ borderRadius: 16 }}
-              />
-
-              <Text style={styles.label}>Género (para redacción Hijo / Hija)</Text>
-              <View style={{ flexDirection: 'row', gap: 10, marginBottom: 14 }}>
-                {(
-                  [
-                    { id: 'M', label: 'Masculino (Hijo)' },
-                    { id: 'F', label: 'Femenino (Hija)' },
-                  ] as const
-                ).map((g) => {
-                  const active = genero === g.id;
-                  return (
-                    <TouchableRipple
-                      key={g.id}
-                      borderless
-                      onPress={() => setGenero(g.id)}
-                      style={[styles.genderBtn, active && styles.genderBtnActive]}
-                    >
-                      <Text style={[styles.genderTxt, active && { color: '#FFFFFF' }]}>
-                        {g.label}
-                      </Text>
-                    </TouchableRipple>
-                  );
-                })}
+            <View style={styles.actionsRow}>
+              <View style={{ flex: 1 }}>
+                <ActionButton
+                  label="Certificado PDF"
+                  icon="file-pdf-box"
+                  variant="secondary"
+                  compact
+                  loading={pdfGeneratingId === b.id}
+                  onPress={() => handleSharePdf(b)}
+                  fullWidth
+                />
               </View>
-
-              <DatePickerField
-                label="Fecha de Nacimiento"
-                value={fechaNac}
-                onChange={setFechaNac}
-                minYear={1920}
-                maxYear={new Date().getFullYear()}
-              />
-
-              <Text style={styles.label}>Lugar de Nacimiento</Text>
-              <TextInput
-                mode="outlined"
-                value={lugarNac}
-                onChangeText={setLugarNac}
-                style={styles.input}
-                outlineStyle={{ borderRadius: 16 }}
-              />
-
-              <Text style={styles.label}>Nombre del Padre (Opcional)</Text>
-              <TextInput
-                mode="outlined"
-                value={padre}
-                onChangeText={setPadre}
-                style={styles.input}
-                outlineStyle={{ borderRadius: 16 }}
-              />
-
-              <Text style={styles.label}>Nombre de la Madre (Opcional)</Text>
-              <TextInput
-                mode="outlined"
-                value={madre}
-                onChangeText={setMadre}
-                style={styles.input}
-                outlineStyle={{ borderRadius: 16 }}
-              />
-
-              <Text style={styles.label}>Padrinos (Opcional)</Text>
-              <TextInput
-                mode="outlined"
-                value={padrinos}
-                onChangeText={setPadrinos}
-                style={styles.input}
-                outlineStyle={{ borderRadius: 16 }}
-              />
-
-              <DatePickerField
-                label="Fecha del Santo Bautismo"
-                value={fechaBautismo}
-                onChange={setFechaBautismo}
-                minYear={1950}
-                maxYear={new Date().getFullYear() + 1}
-              />
-
-              <Text style={styles.label}>Pastor Oficiante</Text>
-              <TextInput
-                mode="outlined"
-                value={pastorOficiante}
-                onChangeText={setPastorOficiante}
-                style={styles.input}
-                outlineStyle={{ borderRadius: 16 }}
-              />
-
-              <Pressable
-                onPress={() => setEsReposicion((v) => !v)}
-                style={styles.switchRow}
-              >
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.switchTitle}>Es Acta de Reposición</Text>
-                  <Text style={styles.switchSub}>Incluir nota marginal en el certificado</Text>
-                </View>
-                <Switch value={esReposicion} onValueChange={setEsReposicion} />
-              </Pressable>
-
-              {esReposicion && (
+              {canWrite && (
                 <>
-                  <Text style={styles.label}>Nota de Reposición</Text>
-                  <TextInput
-                    mode="outlined"
-                    value={notaReposicion}
-                    onChangeText={setNotaReposicion}
-                    multiline
-                    numberOfLines={2}
-                    placeholder="Reposición extendida en San Pedro Sula..."
-                    style={styles.input}
-                    outlineStyle={{ borderRadius: 16 }}
+                  <ActionButton
+                    label="Editar"
+                    icon="pencil-outline"
+                    variant="tonal"
+                    compact
+                    onPress={() => openEdit(b)}
+                  />
+                  <ActionButton
+                    label=""
+                    icon="trash-can-outline"
+                    variant="danger"
+                    compact
+                    onPress={() => setDeleteTarget(b)}
                   />
                 </>
               )}
-            </ScrollView>
+            </View>
+          </Animated.View>
+        )}
+      />
 
-            <View style={styles.modalFooter}>
-              <View style={{ flex: 1 }}>
-                <ActionButton
-                  label="Cancelar"
-                  variant="tonal"
-                  onPress={() => setModalOpen(false)}
-                  fullWidth
-                />
-              </View>
-              <View style={{ flex: 1 }}>
-                <ActionButton
-                  label="Guardar Acta"
-                  icon="check"
-                  loading={saveMutation.isPending}
-                  onPress={() => {
-                    if (
-                      !numeroRegistro.trim() ||
-                      !nombrePersona.trim() ||
-                      !lugarNac.trim() ||
-                      !pastorOficiante.trim()
-                    ) {
-                      showToast('Completa N° registro, nombre, lugar y pastor', 'error');
-                      return;
-                    }
-                    saveMutation.mutate();
-                  }}
-                  fullWidth
-                />
-              </View>
+      <SmoothSheet
+        visible={sheetOpen}
+        onClose={() => setSheetOpen(false)}
+        title={editing ? 'Editar Acta Bautismal' : 'Nueva Fe de Bautismo'}
+        subtitle="Emisión oficial con Rosa de Lutero"
+        footer={
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <View style={{ flex: 1 }}>
+              <ActionButton
+                label="Cancelar"
+                variant="tonal"
+                onPress={() => setSheetOpen(false)}
+                fullWidth
+              />
+            </View>
+            <View style={{ flex: 1 }}>
+              <ActionButton
+                label="Guardar Acta"
+                icon="check"
+                loading={saveMutation.isPending}
+                onPress={() => {
+                  if (
+                    !numeroRegistro.trim() ||
+                    !nombrePersona.trim() ||
+                    !lugarNac.trim() ||
+                    !pastorOficiante.trim()
+                  ) {
+                    showToast('Completa N° registro, nombre, lugar y pastor', 'error');
+                    return;
+                  }
+                  saveMutation.mutate();
+                }}
+                fullWidth
+              />
             </View>
           </View>
+        }
+      >
+        {!editing && miembros.length > 0 && (
+          <View style={{ marginBottom: 14 }}>
+            <ActionButton
+              label={
+                showMemberPicker
+                  ? 'Ocultar lista de miembros'
+                  : 'Autocompletar desde Miembros'
+              }
+              icon="account-arrow-down-outline"
+              variant="tonal"
+              compact
+              fullWidth
+              onPress={() => setShowMemberPicker((v) => !v)}
+            />
+            {showMemberPicker && (
+              <ScrollView style={styles.memberPickerBox} nestedScrollEnabled>
+                {miembros.map((m) => (
+                  <SpringPressable
+                    key={m.id}
+                    haptic
+                    onPress={() => {
+                      setMiembroId(m.id);
+                      setNombrePersona(m.nombre);
+                      if (m.fecha_nacimiento) {
+                        setFechaNac(m.fecha_nacimiento.split('T')[0]);
+                      }
+                      setShowMemberPicker(false);
+                    }}
+                    style={styles.memberPickRow}
+                  >
+                    <Text style={{ fontSize: 15, fontWeight: '700', color: MD3_COLORS.onSurface }}>
+                      {m.nombre}
+                    </Text>
+                  </SpringPressable>
+                ))}
+              </ScrollView>
+            )}
+          </View>
+        )}
+
+        <FluidInput
+          label="N° de Registro Oficial"
+          value={numeroRegistro}
+          onChangeText={setNumeroRegistro}
+          placeholder="Ej. 045"
+          icon="pound"
+        />
+
+        <FluidInput
+          label="Nombre Completo del Bautizado(a)"
+          value={nombrePersona}
+          onChangeText={setNombrePersona}
+          placeholder="Nombre completo según partida"
+          icon="account-outline"
+        />
+
+        <Text style={styles.label}>Redacción de Género</Text>
+        <View style={{ marginBottom: 14 }}>
+          <FluidSegmentedControl
+            value={genero}
+            onChange={setGenero}
+            options={[
+              { key: 'M', label: 'Masculino (Hijo)' },
+              { key: 'F', label: 'Femenino (Hija)' },
+            ]}
+          />
         </View>
-      </RNModal>
+
+        <DatePickerField
+          label="Fecha de Nacimiento"
+          value={fechaNac}
+          onChange={setFechaNac}
+          minYear={1920}
+          maxYear={new Date().getFullYear()}
+        />
+
+        <FluidInput
+          label="Lugar de Nacimiento"
+          value={lugarNac}
+          onChangeText={setLugarNac}
+          icon="map-marker-outline"
+        />
+
+        <FluidInput
+          label="Nombre del Padre (Opcional)"
+          value={padre}
+          onChangeText={setPadre}
+          icon="account-tie-outline"
+        />
+
+        <FluidInput
+          label="Nombre de la Madre (Opcional)"
+          value={madre}
+          onChangeText={setMadre}
+          icon="account-heart-outline"
+        />
+
+        <FluidInput
+          label="Padrinos (Opcional)"
+          value={padrinos}
+          onChangeText={setPadrinos}
+          icon="account-multiple-outline"
+        />
+
+        <DatePickerField
+          label="Fecha del Santo Bautismo"
+          value={fechaBautismo}
+          onChange={setFechaBautismo}
+          minYear={1950}
+          maxYear={new Date().getFullYear() + 1}
+        />
+
+        <FluidInput
+          label="Pastor Oficiante"
+          value={pastorOficiante}
+          onChangeText={setPastorOficiante}
+          icon="shield-cross-outline"
+        />
+
+        <SpringPressable
+          haptic
+          onPress={() => setEsReposicion((v) => !v)}
+          style={styles.switchRow}
+        >
+          <View style={{ flex: 1 }}>
+            <Text style={styles.switchTitle}>Acta de Reposición</Text>
+            <Text style={styles.switchSub}>Incluir nota marginal en el certificado</Text>
+          </View>
+          <Switch value={esReposicion} onValueChange={setEsReposicion} />
+        </SpringPressable>
+
+        {esReposicion && (
+          <FluidInput
+            label="Nota Marginal de Reposición"
+            value={notaReposicion}
+            onChangeText={setNotaReposicion}
+            placeholder="Reposición extendida en San Pedro Sula..."
+            multiline
+          />
+        )}
+      </SmoothSheet>
 
       <ConfirmDialog
         visible={Boolean(deleteTarget)}
         title="Eliminar acta"
-        message={`¿Seguro que deseas eliminar el acta de "${deleteTarget?.nombre_persona}"?`}
+        message={`¿Deseas eliminar el acta bautismal de "${deleteTarget?.nombre_persona}"?`}
         confirmLabel="Eliminar"
         danger
         onCancel={() => setDeleteTarget(null)}
@@ -566,50 +526,32 @@ export default function BaptismsScreen({ onBack }: BaptismsScreenProps) {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: MD3_COLORS.background },
-  content: { padding: 16, paddingBottom: 40 },
-  search: { backgroundColor: '#FFFFFF', marginBottom: 12, fontSize: 16 },
-  segmented: {
-    flexDirection: 'row',
-    backgroundColor: '#E2E8F0',
-    borderRadius: 16,
-    padding: 4,
-    marginBottom: 16,
-  },
-  segBtn: {
-    flex: 1,
-    minHeight: 44,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  segBtnActive: { backgroundColor: '#FFFFFF', elevation: 1 },
-  segTxt: { fontSize: 14, fontWeight: '700', color: MD3_COLORS.onSurfaceVariant },
-  segTxtActive: { fontWeight: '800', color: MD3_COLORS.onSurface },
+  content: { paddingHorizontal: 18, paddingTop: 6, paddingBottom: 40 },
   card: {
     backgroundColor: '#FFFFFF',
-    borderRadius: 20,
-    borderWidth: 1.2,
-    borderColor: MD3_COLORS.outlineVariant,
-    padding: 16,
+    borderRadius: 24,
+    borderWidth: 1,
+    borderColor: MD3_COLORS.hairline,
+    padding: 18,
     marginBottom: 12,
   },
   cardTop: { flexDirection: 'row', gap: 8, marginBottom: 8 },
   regPill: {
-    backgroundColor: MD3_COLORS.secondaryContainer,
+    backgroundColor: '#EFF6FF',
     paddingHorizontal: 10,
     paddingVertical: 4,
-    borderRadius: 8,
+    borderRadius: 9,
   },
-  regPillText: { fontSize: 12, fontWeight: '800', color: MD3_COLORS.secondary },
+  regPillText: { fontSize: 12, fontWeight: '800', color: '#1D4ED8' },
   repoPill: {
-    backgroundColor: MD3_COLORS.warningContainer,
+    backgroundColor: '#FFFBEB',
     paddingHorizontal: 10,
     paddingVertical: 4,
-    borderRadius: 8,
+    borderRadius: 9,
   },
-  repoPillText: { fontSize: 12, fontWeight: '800', color: MD3_COLORS.warning },
+  repoPillText: { fontSize: 12, fontWeight: '800', color: '#B45309' },
   personName: { fontSize: 18, fontWeight: '900', color: MD3_COLORS.onSurface },
-  metaText: { fontSize: 14, fontWeight: '600', color: MD3_COLORS.onSurfaceVariant, marginTop: 3 },
+  metaText: { fontSize: 13.5, fontWeight: '600', color: MD3_COLORS.onSurfaceVariant, marginTop: 3 },
   metaSub: { fontSize: 13, color: MD3_COLORS.textMuted, marginTop: 2 },
   actionsRow: {
     flexDirection: 'row',
@@ -618,69 +560,29 @@ const styles = StyleSheet.create({
     marginTop: 14,
     paddingTop: 12,
     borderTopWidth: 1,
-    borderTopColor: '#F1F5F9',
+    borderTopColor: 'rgba(15,23,42,0.05)',
   },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(15,23,42,0.55)',
-    justifyContent: 'flex-end',
-  },
-  modalSheet: {
-    backgroundColor: '#FFFFFF',
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
-    padding: 22,
-    maxHeight: '92%',
-  },
-  modalHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 14,
-  },
-  modalTitle: { fontSize: 20, fontWeight: '900', color: MD3_COLORS.onSurface },
   memberPickerBox: {
-    maxHeight: 160,
-    borderWidth: 1,
-    borderColor: MD3_COLORS.outlineVariant,
-    borderRadius: 14,
+    maxHeight: 165,
+    borderRadius: 16,
     marginTop: 8,
-    backgroundColor: '#F8FAFC',
+    backgroundColor: '#F4F6FA',
   },
   memberPickRow: {
     paddingVertical: 12,
     paddingHorizontal: 14,
     borderBottomWidth: 1,
-    borderBottomColor: '#E2E8F0',
+    borderBottomColor: 'rgba(15,23,42,0.05)',
   },
-  label: { fontSize: 14, fontWeight: '800', color: MD3_COLORS.onSurface, marginBottom: 6 },
-  input: { backgroundColor: '#F8FAFC', fontSize: 16, marginBottom: 14 },
-  genderBtn: {
-    flex: 1,
-    height: 48,
-    borderRadius: 14,
-    borderWidth: 1.2,
-    borderColor: MD3_COLORS.outlineVariant,
-    backgroundColor: '#F8FAFC',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  genderBtnActive: {
-    backgroundColor: MD3_COLORS.primary,
-    borderColor: MD3_COLORS.primary,
-  },
-  genderTxt: { fontSize: 14, fontWeight: '800', color: MD3_COLORS.onSurface },
+  label: { fontSize: 13.5, fontWeight: '800', color: '#334155', marginBottom: 6, marginLeft: 2 },
   switchRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#F8FAFC',
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
+    backgroundColor: '#F4F6FA',
+    borderRadius: 18,
     padding: 14,
     marginBottom: 12,
   },
-  switchTitle: { fontSize: 16, fontWeight: '800', color: MD3_COLORS.onSurface },
-  switchSub: { fontSize: 13, color: MD3_COLORS.onSurfaceVariant, marginTop: 2 },
-  modalFooter: { flexDirection: 'row', gap: 10, marginTop: 8 },
+  switchTitle: { fontSize: 15.5, fontWeight: '800', color: MD3_COLORS.onSurface },
+  switchSub: { fontSize: 12.5, color: MD3_COLORS.textMuted, marginTop: 2 },
 });

@@ -2,7 +2,7 @@ import React from 'react';
 import { View, StyleSheet, ScrollView, Image, Linking, Share } from 'react-native';
 import { Text } from 'react-native-paper';
 import { MD3_COLORS } from '../theme/md3Theme';
-import { ScreenHeader, ActionButton } from '../components/MD3Components';
+import { ScreenHeader, ActionButton, FluidCard } from '../components/MD3Components';
 
 export default function AppInfoScreen({ onBack }: { onBack: () => void }) {
   const shareApp = () => {
@@ -15,13 +15,16 @@ export default function AppInfoScreen({ onBack }: { onBack: () => void }) {
   return (
     <View style={styles.container}>
       <ScreenHeader
-        title="Acerca de la Aplicación"
+        title="Acerca de la App"
         subtitle="Información institucional y soporte"
         onBack={onBack}
       />
 
-      <ScrollView contentContainerStyle={styles.content}>
-        <View style={styles.cardCenter}>
+      <ScrollView
+        contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}
+      >
+        <FluidCard delay={20} style={{ alignItems: 'center', paddingVertical: 26, marginBottom: 16 }}>
           <View style={styles.logoWrap}>
             <Image
               source={require('../../assets/logo.png')}
@@ -30,21 +33,20 @@ export default function AppInfoScreen({ onBack }: { onBack: () => void }) {
             />
           </View>
           <Text style={styles.title}>Planner Pastoral</Text>
-          <Text style={styles.versionBadge}>Versión Móvil 2.5 • Material Design 3</Text>
+          <Text style={styles.versionBadge}>v2.6 Fluid Edition • Material Design 3</Text>
           <Text style={styles.subtitle}>
             Iglesia Cristiana Luterana El Buen Pastor{'\n'}Colonia Unión, San Pedro Sula, Cortés
           </Text>
-        </View>
+        </FluidCard>
 
-        <View style={styles.card}>
-          <Text style={styles.sectionTitle}>Diseño Accesible y Sincronizado</Text>
+        <FluidCard delay={70} style={{ marginBottom: 16 }}>
+          <Text style={styles.sectionTitle}>Sincronización en Tiempo Real</Text>
           <Text style={styles.paragraph}>
-            Esta aplicación móvil se conecta en tiempo real con la base de datos oficial de la
-            congregación. Todo movimiento registrado desde el teléfono queda respaldado de forma
-            inmediata en la plataforma web institucional.
+            Diseñada con animaciones nativas a 60/120 fps y controles accesibles. Todo registro
+            realizado desde el teléfono se sincroniza al instante con la plataforma web oficial.
           </Text>
 
-          <View style={{ gap: 10, marginTop: 14 }}>
+          <View style={{ gap: 10, marginTop: 16 }}>
             <ActionButton
               label="Compartir enlace de descarga"
               icon="share-variant"
@@ -53,23 +55,23 @@ export default function AppInfoScreen({ onBack }: { onBack: () => void }) {
               fullWidth
             />
             <ActionButton
-              label="Abrir versión Web en navegador"
+              label="Abrir plataforma Web"
               icon="web"
               variant="tonal"
               onPress={() => Linking.openURL('https://iclebp.vercel.app')}
               fullWidth
             />
           </View>
-        </View>
+        </FluidCard>
 
-        <View style={styles.card}>
+        <FluidCard delay={120}>
           <Text style={styles.sectionTitle}>Autor y Desarrollo</Text>
           <Text style={styles.authorName}>Edis Pastrana</Text>
           <Text style={styles.paragraph}>
-            Arquitectura de software, diseño Material Design 3 e infraestructura en la nube para
-            el servicio ministerial de ICLEBP.
+            Arquitectura de software, experiencia móvil fluida e infraestructura en la nube para el
+            servicio ministerial de ICLEBP.
           </Text>
-        </View>
+        </FluidCard>
       </ScrollView>
     </View>
   );
@@ -77,55 +79,36 @@ export default function AppInfoScreen({ onBack }: { onBack: () => void }) {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: MD3_COLORS.background },
-  content: { padding: 16, paddingBottom: 40 },
-  cardCenter: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 24,
-    borderWidth: 1.2,
-    borderColor: MD3_COLORS.outlineVariant,
-    padding: 24,
-    alignItems: 'center',
-    marginBottom: 16,
-  },
+  content: { paddingHorizontal: 18, paddingTop: 6, paddingBottom: 40 },
   logoWrap: {
-    width: 90,
-    height: 90,
-    borderRadius: 22,
+    width: 88,
+    height: 88,
+    borderRadius: 24,
     backgroundColor: '#F8FAFC',
     padding: 8,
-    marginBottom: 12,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
+    marginBottom: 14,
   },
-  title: { fontSize: 24, fontWeight: '900', color: MD3_COLORS.onSurface },
+  title: { fontSize: 24, fontWeight: '900', color: MD3_COLORS.onSurface, letterSpacing: -0.4 },
   versionBadge: {
     fontSize: 12,
     fontWeight: '800',
     color: MD3_COLORS.secondary,
-    backgroundColor: MD3_COLORS.secondaryContainer,
+    backgroundColor: '#EFF6FF',
     paddingHorizontal: 12,
     paddingVertical: 4,
     borderRadius: 10,
     marginTop: 6,
   },
   subtitle: {
-    fontSize: 14,
+    fontSize: 13.5,
     fontWeight: '600',
-    color: MD3_COLORS.onSurfaceVariant,
+    color: MD3_COLORS.textMuted,
     textAlign: 'center',
     marginTop: 10,
     lineHeight: 20,
   },
-  card: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 24,
-    borderWidth: 1.2,
-    borderColor: MD3_COLORS.outlineVariant,
-    padding: 20,
-    marginBottom: 16,
-  },
   sectionTitle: {
-    fontSize: 17,
+    fontSize: 16.5,
     fontWeight: '900',
     color: MD3_COLORS.onSurface,
     marginBottom: 8,
@@ -137,7 +120,7 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   paragraph: {
-    fontSize: 15,
+    fontSize: 14.5,
     color: MD3_COLORS.onSurfaceVariant,
     lineHeight: 22,
   },

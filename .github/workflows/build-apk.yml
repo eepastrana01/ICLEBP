@@ -83,12 +83,12 @@ jobs:
       - name: Publish APK to GitHub Latest Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: apk-v2.5
-          name: Planner Pastoral Android v2.5 (Material Design 3)
+          tag_name: apk-v2.6
+          name: Planner Pastoral Android v2.6 (Fluid Edition)
           body: |
-            Instalador oficial de **Planner Pastoral ICLEBP** para teléfonos Android.
-            - Diseño accesible **Material Design 3** con tipografía clara y botones amplios.
-            - Sesión persistente automática conectada en tiempo real a `https://iclebp.vercel.app`.
+            Instalador oficial de **Planner Pastoral ICLEBP** v2.6 Fluid Edition para Android.
+            - Motor nativo **Reanimated + Gesture Handler a 60/120 fps** con física de resortes, hojas deslizables suaves y navegación nativa acelerada por GPU.
+            - Superficies refinadas de contraste orgánico, tipografía clara y sesión persistente automática.
             - Generación nativa de PDFs (Fe de Bautismo, Cartelera Mensual, Cumpleañeros y Rifas).
           files: PlannerPastoral-ICLEBP.apk
           draft: false

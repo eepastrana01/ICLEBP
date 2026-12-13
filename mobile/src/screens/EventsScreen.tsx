@@ -4,17 +4,16 @@ import {
   StyleSheet,
   ScrollView,
   RefreshControl,
-  Modal as RNModal,
-  Pressable,
   Linking,
 } from 'react-native';
-import { Text, TextInput, TouchableRipple, Switch } from 'react-native-paper';
+import { Text, Switch } from 'react-native-paper';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import Animated, { FadeInDown, LinearTransition } from 'react-native-reanimated';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import api from '../lib/api';
 import { useAuth } from '../context/AuthContext';
-import { MD3_COLORS } from '../theme/md3Theme';
+import { MD3_COLORS, SOFT_SHADOW } from '../theme/md3Theme';
 import {
   canWriteModule,
   toIsoDateString,
@@ -28,6 +27,12 @@ import {
   DatePickerField,
   ConfirmDialog,
   EmptyState,
+  FluidInput,
+  FluidSegmentedControl,
+  FluidProgressBar,
+  SmoothSheet,
+  SpringPressable,
+  SkeletonList,
 } from '../components/MD3Components';
 import { shareEventoPdf } from '../lib/pdfGenerator';
 
@@ -41,8 +46,7 @@ export default function EventsScreen({ onBack }: { onBack?: () => void }) {
   const [search, setSearch] = useState('');
   const [exportingPdf, setExportingPdf] = useState(false);
 
-  // Modal Evento
-  const [evtModalOpen, setEvtModalOpen] = useState(false);
+  const [evtSheetOpen, setEvtSheetOpen] = useState(false);
   const [editingEvt, setEditingEvt] = useState<EventoEspecial | null>(null);
   const [evtNombre, setEvtNombre] = useState('');
   const [evtTipo, setEvtTipo] = useState('rifa');
@@ -52,8 +56,7 @@ export default function EventsScreen({ onBack }: { onBack?: () => void }) {
   const [evtDesc, setEvtDesc] = useState('');
   const [deleteEvt, setDeleteEvt] = useState<EventoEspecial | null>(null);
 
-  // Modal Participante
-  const [partModalOpen, setPartModalOpen] = useState(false);
+  const [partSheetOpen, setPartSheetOpen] = useState(false);
   const [editingPart, setEditingPart] = useState<EventoParticipante | null>(null);
   const [partNombre, setPartNombre] = useState('');
   const [partTel, setPartTel] = useState('');
@@ -117,7 +120,7 @@ export default function EventsScreen({ onBack }: { onBack?: () => void }) {
     onSuccess: (res) => {
       queryClient.invalidateQueries({ queryKey: ['eventos'] });
       if (!editingEvt && res.data?.id) setSelectedEventId(res.data.id);
-      setEvtModalOpen(false);
+      setEvtSheetOpen(false);
       showToast(editingEvt ? 'Actividad actualizada' : 'Actividad creada', 'success');
     },
     onError: (err: any) =>
@@ -184,7 +187,7 @@ export default function EventsScreen({ onBack }: { onBack?: () => void }) {
       queryClient.invalidateQueries({
         queryKey: ['eventos', activeId, 'participantes'],
       });
-      setPartModalOpen(false);
+      setPartSheetOpen(false);
       showToast(
         editingPart ? 'Participante actualizado' : 'Boletos anotados correctamente',
         'success'
@@ -236,7 +239,7 @@ export default function EventsScreen({ onBack }: { onBack?: () => void }) {
     setEvtMeta('');
     setEvtFecha(toIsoDateString());
     setEvtDesc('');
-    setEvtModalOpen(true);
+    setEvtSheetOpen(true);
   };
 
   const openEditEvent = (evt: EventoEspecial) => {
@@ -247,7 +250,7 @@ export default function EventsScreen({ onBack }: { onBack?: () => void }) {
     setEvtMeta(evt.meta_recaudacion ? String(evt.meta_recaudacion) : '');
     setEvtFecha(evt.fecha_evento ? evt.fecha_evento.split('T')[0] : toIsoDateString());
     setEvtDesc(evt.descripcion || '');
-    setEvtModalOpen(true);
+    setEvtSheetOpen(true);
   };
 
   const openNewPart = () => {
@@ -260,7 +263,7 @@ export default function EventsScreen({ onBack }: { onBack?: () => void }) {
     setPartPagado(false);
     setPartEntregado(true);
     setPartNotas('');
-    setPartModalOpen(true);
+    setPartSheetOpen(true);
   };
 
   const openEditPart = (p: EventoParticipante) => {
@@ -273,7 +276,7 @@ export default function EventsScreen({ onBack }: { onBack?: () => void }) {
     setPartPagado(p.pagado);
     setPartEntregado(p.entregado);
     setPartNotas(p.notas || '');
-    setPartModalOpen(true);
+    setPartSheetOpen(true);
   };
 
   const filteredPart = useMemo(() => {
@@ -299,8 +302,10 @@ export default function EventsScreen({ onBack }: { onBack?: () => void }) {
     const pendiente = participantes
       .filter((p) => !p.pagado)
       .reduce((s, p) => s + (p.monto_total || 0), 0);
+    const total = cobrado + pendiente;
+    const pct = total > 0 ? Math.round((cobrado / total) * 100) : 0;
     const boletos = participantes.reduce((s, p) => s + (p.cantidad_boletos || 0), 0);
-    return { cobrado, pendiente, boletos };
+    return { cobrado, pendiente, boletos, pct };
   }, [participantes]);
 
   const handleExportPdf = async () => {
@@ -322,24 +327,27 @@ export default function EventsScreen({ onBack }: { onBack?: () => void }) {
         subtitle="Control de boletos y recaudación"
         onBack={onBack}
         rightActionIcon={canWrite ? 'plus' : undefined}
-        rightActionLabel={canWrite ? 'Nueva Rifa' : undefined}
+        rightActionLabel={canWrite ? 'Nueva' : undefined}
         onRightAction={canWrite ? openNewEvent : undefined}
       />
 
       <ScrollView
         contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl
-            refreshing={isRefetching || isLoading || isRefPart}
+            refreshing={isRefetching || isRefPart}
             onRefresh={() => {
               refetch();
               refPart();
             }}
+            tintColor={MD3_COLORS.secondary}
           />
         }
       >
-        {/* Selector de Eventos */}
-        {eventos.length === 0 ? (
+        {isLoading ? (
+          <SkeletonList count={3} />
+        ) : eventos.length === 0 ? (
           <EmptyState
             icon="ticket-outline"
             title="Sin rifas o eventos"
@@ -355,11 +363,11 @@ export default function EventsScreen({ onBack }: { onBack?: () => void }) {
               {eventos.map((ev) => {
                 const selected = ev.id === activeEvento?.id;
                 return (
-                  <TouchableRipple
+                  <SpringPressable
                     key={ev.id}
-                    borderless
+                    haptic
                     onPress={() => setSelectedEventId(ev.id)}
-                    style={[styles.eventTab, selected && styles.eventTabActive]}
+                    style={[styles.eventTab, SOFT_SHADOW, selected && styles.eventTabActive]}
                   >
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                       <View
@@ -379,22 +387,21 @@ export default function EventsScreen({ onBack }: { onBack?: () => void }) {
                         {ev.nombre}
                       </Text>
                     </View>
-                  </TouchableRipple>
+                  </SpringPressable>
                 );
               })}
             </ScrollView>
 
             {activeEvento && (
               <>
-                {/* Cabecera del Evento Seleccionado */}
-                <View style={styles.eventHero}>
+                <View style={[styles.eventHero, SOFT_SHADOW]}>
                   <View style={styles.eventHeroTop}>
                     <View style={{ flex: 1 }}>
                       <View
                         style={[
                           styles.statusBadge,
                           {
-                            backgroundColor: activeEvento.activo ? '#D1FAE5' : '#E2E8F0',
+                            backgroundColor: activeEvento.activo ? '#ECFDF5' : '#F1F5F9',
                           },
                         ]}
                       >
@@ -402,35 +409,43 @@ export default function EventsScreen({ onBack }: { onBack?: () => void }) {
                           style={{
                             fontSize: 11,
                             fontWeight: '900',
-                            color: activeEvento.activo ? '#065F46' : '#475569',
+                            color: activeEvento.activo ? '#059669' : '#64748B',
                           }}
                         >
-                          {activeEvento.activo ? 'ACTIVIDAD ABIERTA' : 'ACTIVIDAD CERRADA'}
+                          {activeEvento.activo ? 'ACTIVIDAD EN CURSO' : 'ACTIVIDAD CERRADA'}
                         </Text>
                       </View>
                       <Text style={styles.eventName}>{activeEvento.nombre}</Text>
                       <Text style={styles.eventPrice}>
-                        Valor boleto: {formatLempira(activeEvento.precio_boleto)}
+                        Boleto: {formatLempira(activeEvento.precio_boleto)} • {kpis.boletos} boletos
                       </Text>
                     </View>
                   </View>
 
+                  <View style={{ marginVertical: 14 }}>
+                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 6 }}>
+                      <Text style={{ fontSize: 12.5, fontWeight: '700', color: MD3_COLORS.textMuted }}>
+                        Progreso de cobro
+                      </Text>
+                      <Text style={{ fontSize: 12.5, fontWeight: '800', color: '#059669' }}>
+                        {kpis.pct}% cobrado
+                      </Text>
+                    </View>
+                    <FluidProgressBar progress={kpis.pct} color="#10B981" height={8} />
+                  </View>
+
                   <View style={styles.kpiGrid}>
                     <View style={styles.kpiItem}>
-                      <Text style={[styles.kpiVal, { color: '#047857' }]}>
+                      <Text style={[styles.kpiVal, { color: '#059669' }]}>
                         {formatLempira(kpis.cobrado)}
                       </Text>
                       <Text style={styles.kpiLbl}>Cobrado</Text>
                     </View>
                     <View style={styles.kpiItem}>
-                      <Text style={[styles.kpiVal, { color: '#B45309' }]}>
+                      <Text style={[styles.kpiVal, { color: '#D97706' }]}>
                         {formatLempira(kpis.pendiente)}
                       </Text>
                       <Text style={styles.kpiLbl}>Por Cobrar</Text>
-                    </View>
-                    <View style={styles.kpiItem}>
-                      <Text style={styles.kpiVal}>{kpis.boletos}</Text>
-                      <Text style={styles.kpiLbl}>Boletos</Text>
                     </View>
                   </View>
 
@@ -444,7 +459,7 @@ export default function EventsScreen({ onBack }: { onBack?: () => void }) {
                         fullWidth
                       />
                     )}
-                    <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
+                    <View style={{ flexDirection: 'row', gap: 8 }}>
                       <View style={{ flex: 1 }}>
                         <ActionButton
                           label={exportingPdf ? 'Generando...' : 'Reporte PDF'}
@@ -459,7 +474,7 @@ export default function EventsScreen({ onBack }: { onBack?: () => void }) {
                       {canWrite && (
                         <>
                           <ActionButton
-                            label={activeEvento.activo ? 'Cerrar Rifa' : 'Reabrir'}
+                            label={activeEvento.activo ? 'Cerrar' : 'Reabrir'}
                             icon={activeEvento.activo ? 'lock-outline' : 'lock-open-outline'}
                             variant="tonal"
                             compact
@@ -485,45 +500,28 @@ export default function EventsScreen({ onBack }: { onBack?: () => void }) {
                   </View>
                 </View>
 
-                {/* Filtros de Participantes */}
-                <TextInput
-                  mode="outlined"
+                <FluidInput
                   value={search}
                   onChangeText={setSearch}
-                  placeholder="Buscar persona o número de boleto..."
-                  style={styles.search}
-                  outlineStyle={{ borderRadius: 16, borderColor: MD3_COLORS.outlineVariant }}
-                  left={<TextInput.Icon icon="magnify" />}
-                  right={
-                    search ? <TextInput.Icon icon="close" onPress={() => setSearch('')} /> : null
-                  }
+                  placeholder="Buscar persona o N° boleto..."
+                  icon="magnify"
+                  rightIcon={search ? 'close-circle' : undefined}
+                  onRightPress={() => setSearch('')}
+                  compact
                 />
 
-                <View style={styles.segmented}>
-                  {(
-                    [
-                      { k: 'todos', l: 'Todos' },
-                      { k: 'pendientes', l: 'Por Cobrar' },
-                      { k: 'pagados', l: 'Pagados' },
-                    ] as const
-                  ).map((f) => {
-                    const active = filterStatus === f.k;
-                    return (
-                      <TouchableRipple
-                        key={f.k}
-                        borderless
-                        onPress={() => setFilterStatus(f.k)}
-                        style={[styles.segBtn, active && styles.segBtnActive]}
-                      >
-                        <Text style={[styles.segTxt, active && styles.segTxtActive]}>
-                          {f.l}
-                        </Text>
-                      </TouchableRipple>
-                    );
-                  })}
+                <View style={{ marginBottom: 14 }}>
+                  <FluidSegmentedControl
+                    value={filterStatus}
+                    onChange={setFilterStatus}
+                    options={[
+                      { key: 'todos', label: 'Todos' },
+                      { key: 'pendientes', label: 'Por Cobrar' },
+                      { key: 'pagados', label: 'Pagados' },
+                    ]}
+                  />
                 </View>
 
-                {/* Lista de Participantes */}
                 {filteredPart.length === 0 ? (
                   <EmptyState
                     icon="cash-multiple"
@@ -531,8 +529,13 @@ export default function EventsScreen({ onBack }: { onBack?: () => void }) {
                     subtitle="Anota personas y sus números de boleto con el botón superior."
                   />
                 ) : (
-                  filteredPart.map((p) => (
-                    <View key={p.id} style={styles.partCard}>
+                  filteredPart.map((p, idx) => (
+                    <Animated.View
+                      key={p.id}
+                      entering={FadeInDown.duration(260).delay(Math.min(idx, 6) * 32)}
+                      layout={LinearTransition.springify().damping(20)}
+                      style={[styles.partCard, SOFT_SHADOW]}
+                    >
                       <View style={styles.partTop}>
                         <View style={{ flex: 1 }}>
                           <Text style={styles.partName}>{p.nombre_persona}</Text>
@@ -544,10 +547,10 @@ export default function EventsScreen({ onBack }: { onBack?: () => void }) {
                         <Text style={styles.partTotal}>{formatLempira(p.monto_total)}</Text>
                       </View>
 
-                      {/* Botones Táctiles Grandes de Pago y Entrega */}
                       <View style={styles.togglesRow}>
-                        <TouchableRipple
-                          borderless
+                        <SpringPressable
+                          haptic
+                          scaleDown={0.94}
                           disabled={!canWrite || !activeEvento.activo}
                           onPress={() => togglePagoMutation.mutate(p.id)}
                           style={[
@@ -558,22 +561,23 @@ export default function EventsScreen({ onBack }: { onBack?: () => void }) {
                           <View style={styles.toggleInner}>
                             <MaterialCommunityIcons
                               name={p.pagado ? 'check-circle' : 'clock-outline'}
-                              size={20}
-                              color={p.pagado ? '#065F46' : '#92400E'}
+                              size={19}
+                              color={p.pagado ? '#059669' : '#B45309'}
                             />
                             <Text
                               style={[
                                 styles.toggleTxt,
-                                { color: p.pagado ? '#065F46' : '#92400E' },
+                                { color: p.pagado ? '#059669' : '#B45309' },
                               ]}
                             >
                               {p.pagado ? 'PAGADO' : 'POR PAGAR'}
                             </Text>
                           </View>
-                        </TouchableRipple>
+                        </SpringPressable>
 
-                        <TouchableRipple
-                          borderless
+                        <SpringPressable
+                          haptic
+                          scaleDown={0.94}
                           disabled={!canWrite || !activeEvento.activo}
                           onPress={() => toggleEntregaMutation.mutate(p.id)}
                           style={[
@@ -588,51 +592,53 @@ export default function EventsScreen({ onBack }: { onBack?: () => void }) {
                                   ? 'ticket-confirmation'
                                   : 'ticket-confirmation-outline'
                               }
-                              size={20}
-                              color={p.entregado ? '#1E3A8A' : '#475569'}
+                              size={19}
+                              color={p.entregado ? '#1D4ED8' : '#64748B'}
                             />
                             <Text
                               style={[
                                 styles.toggleTxt,
-                                { color: p.entregado ? '#1E3A8A' : '#475569' },
+                                { color: p.entregado ? '#1D4ED8' : '#64748B' },
                               ]}
                             >
                               {p.entregado ? 'ENTREGADO' : 'SIN ENTREGAR'}
                             </Text>
                           </View>
-                        </TouchableRipple>
+                        </SpringPressable>
                       </View>
 
-                      <View style={styles.partActions}>
-                        {p.telefono ? (
-                          <ActionButton
-                            label="Llamar"
-                            icon="phone-outline"
-                            variant="tonal"
-                            compact
-                            onPress={() => Linking.openURL(`tel:${p.telefono}`)}
-                          />
-                        ) : null}
-                        {canWrite && activeEvento.activo && (
-                          <>
+                      {(p.telefono || (canWrite && activeEvento.activo)) && (
+                        <View style={styles.partActions}>
+                          {p.telefono ? (
                             <ActionButton
-                              label="Editar"
-                              icon="pencil-outline"
+                              label="Llamar"
+                              icon="phone-outline"
                               variant="tonal"
                               compact
-                              onPress={() => openEditPart(p)}
+                              onPress={() => Linking.openURL(`tel:${p.telefono}`)}
                             />
-                            <ActionButton
-                              label="Borrar"
-                              icon="trash-can-outline"
-                              variant="danger"
-                              compact
-                              onPress={() => setDeletePart(p)}
-                            />
-                          </>
-                        )}
-                      </View>
-                    </View>
+                          ) : null}
+                          {canWrite && activeEvento.activo && (
+                            <>
+                              <ActionButton
+                                label="Editar"
+                                icon="pencil-outline"
+                                variant="tonal"
+                                compact
+                                onPress={() => openEditPart(p)}
+                              />
+                              <ActionButton
+                                label=""
+                                icon="trash-can-outline"
+                                variant="danger"
+                                compact
+                                onPress={() => setDeletePart(p)}
+                              />
+                            </>
+                          )}
+                        </View>
+                      )}
+                    </Animated.View>
                   ))
                 )}
               </>
@@ -641,214 +647,158 @@ export default function EventsScreen({ onBack }: { onBack?: () => void }) {
         )}
       </ScrollView>
 
-      {/* Modal Crear / Editar Evento */}
-      <RNModal
-        visible={evtModalOpen}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setEvtModalOpen(false)}
-      >
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalSheet}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>
-                {editingEvt ? 'Editar Rifa / Evento' : 'Nueva Rifa o Evento'}
-              </Text>
-              <Pressable onPress={() => setEvtModalOpen(false)} hitSlop={12}>
-                <MaterialCommunityIcons
-                  name="close"
-                  size={26}
-                  color={MD3_COLORS.onSurfaceVariant}
-                />
-              </Pressable>
+      {/* SmoothSheet Evento */}
+      <SmoothSheet
+        visible={evtSheetOpen}
+        onClose={() => setEvtSheetOpen(false)}
+        title={editingEvt ? 'Editar Rifa / Evento' : 'Nueva Actividad'}
+        subtitle="Configuración de recaudación pro-fondos"
+        footer={
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <View style={{ flex: 1 }}>
+              <ActionButton
+                label="Cancelar"
+                variant="tonal"
+                onPress={() => setEvtSheetOpen(false)}
+                fullWidth
+              />
             </View>
-
-            <ScrollView showsVerticalScrollIndicator={false}>
-              <Text style={styles.label}>Nombre de la Actividad</Text>
-              <TextInput
-                mode="outlined"
-                value={evtNombre}
-                onChangeText={setEvtNombre}
-                placeholder="Ej. Sorteo Navideño Pro-Templo"
-                style={styles.input}
-                outlineStyle={{ borderRadius: 16 }}
+            <View style={{ flex: 1 }}>
+              <ActionButton
+                label="Guardar"
+                icon="check"
+                loading={saveEvtMutation.isPending}
+                onPress={() => evtNombre.trim() && saveEvtMutation.mutate()}
+                fullWidth
               />
-
-              <View style={{ flexDirection: 'row', gap: 10 }}>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.label}>Precio Boleto (L.)</Text>
-                  <TextInput
-                    mode="outlined"
-                    value={evtPrecio}
-                    onChangeText={setEvtPrecio}
-                    keyboardType="decimal-pad"
-                    style={styles.input}
-                    outlineStyle={{ borderRadius: 16 }}
-                  />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.label}>Meta (Opcional)</Text>
-                  <TextInput
-                    mode="outlined"
-                    value={evtMeta}
-                    onChangeText={setEvtMeta}
-                    keyboardType="decimal-pad"
-                    placeholder="0.00"
-                    style={styles.input}
-                    outlineStyle={{ borderRadius: 16 }}
-                  />
-                </View>
-              </View>
-
-              <DatePickerField
-                label="Fecha del Evento"
-                value={evtFecha}
-                onChange={setEvtFecha}
-              />
-
-              <Text style={styles.label}>Descripción o Premios</Text>
-              <TextInput
-                mode="outlined"
-                value={evtDesc}
-                onChangeText={setEvtDesc}
-                multiline
-                numberOfLines={2}
-                style={styles.input}
-                outlineStyle={{ borderRadius: 16 }}
-              />
-            </ScrollView>
-
-            <View style={styles.modalFooter}>
-              <View style={{ flex: 1 }}>
-                <ActionButton
-                  label="Cancelar"
-                  variant="tonal"
-                  onPress={() => setEvtModalOpen(false)}
-                  fullWidth
-                />
-              </View>
-              <View style={{ flex: 1 }}>
-                <ActionButton
-                  label="Guardar"
-                  icon="check"
-                  loading={saveEvtMutation.isPending}
-                  onPress={() => evtNombre.trim() && saveEvtMutation.mutate()}
-                  fullWidth
-                />
-              </View>
             </View>
           </View>
-        </View>
-      </RNModal>
-
-      {/* Modal Participante */}
-      <RNModal
-        visible={partModalOpen}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setPartModalOpen(false)}
+        }
       >
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalSheet}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>
-                {editingPart ? 'Editar Participante' : 'Anotar Participante'}
-              </Text>
-              <Pressable onPress={() => setPartModalOpen(false)} hitSlop={12}>
-                <MaterialCommunityIcons
-                  name="close"
-                  size={26}
-                  color={MD3_COLORS.onSurfaceVariant}
-                />
-              </Pressable>
-            </View>
+        <FluidInput
+          label="Nombre de la Actividad"
+          value={evtNombre}
+          onChangeText={setEvtNombre}
+          placeholder="Ej. Sorteo Navideño Pro-Templo"
+          icon="ticket-outline"
+        />
 
-            <ScrollView showsVerticalScrollIndicator={false}>
-              <Text style={styles.label}>Nombre de la Persona</Text>
-              <TextInput
-                mode="outlined"
-                value={partNombre}
-                onChangeText={setPartNombre}
-                placeholder="Ej. Hno. Carlos Pineda"
-                style={styles.input}
-                outlineStyle={{ borderRadius: 16 }}
-              />
-
-              <View style={{ flexDirection: 'row', gap: 10 }}>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.label}>Cant. Boletos</Text>
-                  <TextInput
-                    mode="outlined"
-                    value={partCant}
-                    onChangeText={setPartCant}
-                    keyboardType="number-pad"
-                    style={styles.input}
-                    outlineStyle={{ borderRadius: 16 }}
-                  />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.label}>N° de Boletos</Text>
-                  <TextInput
-                    mode="outlined"
-                    value={partNumeros}
-                    onChangeText={setPartNumeros}
-                    placeholder="Ej. 15, 16"
-                    style={styles.input}
-                    outlineStyle={{ borderRadius: 16 }}
-                  />
-                </View>
-              </View>
-
-              <Text style={styles.label}>Teléfono (Opcional)</Text>
-              <TextInput
-                mode="outlined"
-                value={partTel}
-                onChangeText={setPartTel}
-                keyboardType="phone-pad"
-                placeholder="Ej. 9988-7766"
-                style={styles.input}
-                outlineStyle={{ borderRadius: 16 }}
-              />
-
-              <Pressable
-                onPress={() => setPartPagado((v) => !v)}
-                style={styles.switchRow}
-              >
-                <Text style={styles.switchTitle}>¿Ya dejó pagado?</Text>
-                <Switch value={partPagado} onValueChange={setPartPagado} />
-              </Pressable>
-
-              <Pressable
-                onPress={() => setPartEntregado((v) => !v)}
-                style={styles.switchRow}
-              >
-                <Text style={styles.switchTitle}>¿Boletos entregados?</Text>
-                <Switch value={partEntregado} onValueChange={setPartEntregado} />
-              </Pressable>
-            </ScrollView>
-
-            <View style={styles.modalFooter}>
-              <View style={{ flex: 1 }}>
-                <ActionButton
-                  label="Cancelar"
-                  variant="tonal"
-                  onPress={() => setPartModalOpen(false)}
-                  fullWidth
-                />
-              </View>
-              <View style={{ flex: 1 }}>
-                <ActionButton
-                  label="Guardar"
-                  icon="check"
-                  loading={savePartMutation.isPending}
-                  onPress={() => partNombre.trim() && savePartMutation.mutate()}
-                  fullWidth
-                />
-              </View>
-            </View>
+        <View style={{ flexDirection: 'row', gap: 10 }}>
+          <View style={{ flex: 1 }}>
+            <FluidInput
+              label="Precio Boleto (L.)"
+              value={evtPrecio}
+              onChangeText={setEvtPrecio}
+              keyboardType="decimal-pad"
+            />
+          </View>
+          <View style={{ flex: 1 }}>
+            <FluidInput
+              label="Meta (Opcional)"
+              value={evtMeta}
+              onChangeText={setEvtMeta}
+              keyboardType="decimal-pad"
+              placeholder="0.00"
+            />
           </View>
         </View>
-      </RNModal>
+
+        <DatePickerField
+          label="Fecha del Evento"
+          value={evtFecha}
+          onChange={setEvtFecha}
+        />
+
+        <FluidInput
+          label="Descripción o Premios"
+          value={evtDesc}
+          onChangeText={setEvtDesc}
+          multiline
+        />
+      </SmoothSheet>
+
+      {/* SmoothSheet Participante */}
+      <SmoothSheet
+        visible={partSheetOpen}
+        onClose={() => setPartSheetOpen(false)}
+        title={editingPart ? 'Editar Participante' : 'Anotar Participante'}
+        subtitle="Control de talonario y cobro"
+        footer={
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <View style={{ flex: 1 }}>
+              <ActionButton
+                label="Cancelar"
+                variant="tonal"
+                onPress={() => setPartSheetOpen(false)}
+                fullWidth
+              />
+            </View>
+            <View style={{ flex: 1 }}>
+              <ActionButton
+                label="Guardar"
+                icon="check"
+                loading={savePartMutation.isPending}
+                onPress={() => partNombre.trim() && savePartMutation.mutate()}
+                fullWidth
+              />
+            </View>
+          </View>
+        }
+      >
+        <FluidInput
+          label="Nombre de la Persona"
+          value={partNombre}
+          onChangeText={setPartNombre}
+          placeholder="Ej. Hno. Carlos Pineda"
+          icon="account-outline"
+        />
+
+        <View style={{ flexDirection: 'row', gap: 10 }}>
+          <View style={{ flex: 1 }}>
+            <FluidInput
+              label="Cant. Boletos"
+              value={partCant}
+              onChangeText={setPartCant}
+              keyboardType="number-pad"
+            />
+          </View>
+          <View style={{ flex: 1 }}>
+            <FluidInput
+              label="N° de Boletos"
+              value={partNumeros}
+              onChangeText={setPartNumeros}
+              placeholder="Ej. 15, 16"
+            />
+          </View>
+        </View>
+
+        <FluidInput
+          label="Teléfono (Opcional)"
+          value={partTel}
+          onChangeText={setPartTel}
+          keyboardType="phone-pad"
+          placeholder="Ej. 9988-7766"
+          icon="phone-outline"
+        />
+
+        <SpringPressable
+          haptic
+          onPress={() => setPartPagado((v) => !v)}
+          style={styles.switchRow}
+        >
+          <Text style={styles.switchTitle}>¿Ya dejó pagado?</Text>
+          <Switch value={partPagado} onValueChange={setPartPagado} />
+        </SpringPressable>
+
+        <SpringPressable
+          haptic
+          onPress={() => setPartEntregado((v) => !v)}
+          style={styles.switchRow}
+        >
+          <Text style={styles.switchTitle}>¿Boletos entregados?</Text>
+          <Switch value={partEntregado} onValueChange={setPartEntregado} />
+        </SpringPressable>
+      </SmoothSheet>
 
       <ConfirmDialog
         visible={Boolean(deleteEvt)}
@@ -863,7 +813,7 @@ export default function EventsScreen({ onBack }: { onBack?: () => void }) {
       <ConfirmDialog
         visible={Boolean(deletePart)}
         title="Eliminar participante"
-        message={`¿Seguro que deseas quitar a "${deletePart?.nombre_persona}" de la lista?`}
+        message={`¿Deseas quitar a "${deletePart?.nombre_persona}" de la lista?`}
         confirmLabel="Eliminar"
         danger
         onCancel={() => setDeletePart(null)}
@@ -875,27 +825,27 @@ export default function EventsScreen({ onBack }: { onBack?: () => void }) {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: MD3_COLORS.background },
-  content: { padding: 16, paddingBottom: 40 },
+  content: { paddingHorizontal: 18, paddingTop: 6, paddingBottom: 40 },
   eventTab: {
     paddingHorizontal: 16,
-    height: 46,
-    borderRadius: 14,
+    height: 44,
+    borderRadius: 15,
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: MD3_COLORS.outlineVariant,
+    borderColor: MD3_COLORS.hairline,
     justifyContent: 'center',
   },
   eventTabActive: {
     backgroundColor: MD3_COLORS.primary,
     borderColor: MD3_COLORS.primary,
   },
-  eventTabTxt: { fontSize: 15, fontWeight: '800', color: MD3_COLORS.onSurface },
+  eventTabTxt: { fontSize: 14.5, fontWeight: '800', color: MD3_COLORS.onSurface },
   eventHero: {
     backgroundColor: '#FFFFFF',
-    borderRadius: 24,
-    borderWidth: 1.2,
-    borderColor: MD3_COLORS.outlineVariant,
-    padding: 18,
+    borderRadius: 26,
+    borderWidth: 1,
+    borderColor: MD3_COLORS.hairline,
+    padding: 20,
     marginBottom: 14,
   },
   eventHeroTop: { flexDirection: 'row', justifyContent: 'space-between' },
@@ -903,69 +853,48 @@ const styles = StyleSheet.create({
     alignSelf: 'flex-start',
     paddingHorizontal: 10,
     paddingVertical: 4,
-    borderRadius: 8,
+    borderRadius: 9,
     marginBottom: 6,
   },
   eventName: { fontSize: 21, fontWeight: '900', color: MD3_COLORS.onSurface },
-  eventPrice: { fontSize: 14, fontWeight: '700', color: MD3_COLORS.onSurfaceVariant, marginTop: 2 },
-  kpiGrid: { flexDirection: 'row', gap: 8, marginVertical: 14 },
+  eventPrice: { fontSize: 13.5, fontWeight: '700', color: MD3_COLORS.textMuted, marginTop: 2 },
+  kpiGrid: { flexDirection: 'row', gap: 10, marginBottom: 14 },
   kpiItem: {
     flex: 1,
-    backgroundColor: '#F8FAFC',
-    borderRadius: 14,
-    padding: 10,
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-  },
-  kpiVal: { fontSize: 15, fontWeight: '900', color: MD3_COLORS.onSurface },
-  kpiLbl: { fontSize: 11, fontWeight: '700', color: MD3_COLORS.textMuted, marginTop: 2 },
-  heroButtons: { gap: 10 },
-  search: { backgroundColor: '#FFFFFF', marginBottom: 12, fontSize: 16 },
-  segmented: {
-    flexDirection: 'row',
-    backgroundColor: '#E2E8F0',
+    backgroundColor: '#F4F6FA',
     borderRadius: 16,
-    padding: 4,
-    marginBottom: 14,
-  },
-  segBtn: {
-    flex: 1,
-    minHeight: 44,
-    borderRadius: 12,
+    padding: 12,
     alignItems: 'center',
-    justifyContent: 'center',
   },
-  segBtnActive: { backgroundColor: '#FFFFFF', elevation: 1 },
-  segTxt: { fontSize: 14, fontWeight: '700', color: MD3_COLORS.onSurfaceVariant },
-  segTxtActive: { fontWeight: '800', color: MD3_COLORS.onSurface },
+  kpiVal: { fontSize: 17, fontWeight: '900', color: MD3_COLORS.onSurface },
+  kpiLbl: { fontSize: 11.5, fontWeight: '700', color: MD3_COLORS.textMuted, marginTop: 2 },
+  heroButtons: { gap: 10 },
   partCard: {
     backgroundColor: '#FFFFFF',
-    borderRadius: 20,
-    borderWidth: 1.2,
-    borderColor: MD3_COLORS.outlineVariant,
+    borderRadius: 24,
+    borderWidth: 1,
+    borderColor: MD3_COLORS.hairline,
     padding: 16,
-    marginBottom: 10,
+    marginBottom: 11,
   },
   partTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
-  partName: { fontSize: 17, fontWeight: '800', color: MD3_COLORS.onSurface },
-  partTickets: { fontSize: 14, fontWeight: '600', color: MD3_COLORS.onSurfaceVariant, marginTop: 2 },
+  partName: { fontSize: 16.5, fontWeight: '800', color: MD3_COLORS.onSurface },
+  partTickets: { fontSize: 13.5, fontWeight: '600', color: MD3_COLORS.textMuted, marginTop: 2 },
   partTotal: { fontSize: 17, fontWeight: '900', color: MD3_COLORS.onSurface },
   togglesRow: { flexDirection: 'row', gap: 10, marginTop: 12 },
   toggleBtn: {
     flex: 1,
-    minHeight: 48,
-    borderRadius: 14,
-    borderWidth: 1.2,
+    minHeight: 46,
+    borderRadius: 15,
     justifyContent: 'center',
     alignItems: 'center',
   },
-  togglePaid: { backgroundColor: '#ECFDF5', borderColor: '#6EE7B7' },
-  toggleUnpaid: { backgroundColor: '#FFFBEB', borderColor: '#FDE68A' },
-  toggleDelivered: { backgroundColor: '#EFF6FF', borderColor: '#BFDBFE' },
-  toggleNotDelivered: { backgroundColor: '#F8FAFC', borderColor: '#CBD5E1' },
+  togglePaid: { backgroundColor: '#ECFDF5' },
+  toggleUnpaid: { backgroundColor: '#FFFBEB' },
+  toggleDelivered: { backgroundColor: '#EFF6FF' },
+  toggleNotDelivered: { backgroundColor: '#F4F6FA' },
   toggleInner: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  toggleTxt: { fontSize: 13, fontWeight: '900' },
+  toggleTxt: { fontSize: 12.5, fontWeight: '900' },
   partActions: {
     flexDirection: 'row',
     justifyContent: 'flex-end',
@@ -973,40 +902,16 @@ const styles = StyleSheet.create({
     marginTop: 12,
     paddingTop: 10,
     borderTopWidth: 1,
-    borderTopColor: '#F1F5F9',
+    borderTopColor: 'rgba(15,23,42,0.045)',
   },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(15,23,42,0.55)',
-    justifyContent: 'flex-end',
-  },
-  modalSheet: {
-    backgroundColor: '#FFFFFF',
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
-    padding: 22,
-    maxHeight: '90%',
-  },
-  modalHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 14,
-  },
-  modalTitle: { fontSize: 20, fontWeight: '900', color: MD3_COLORS.onSurface },
-  label: { fontSize: 14, fontWeight: '800', color: MD3_COLORS.onSurface, marginBottom: 6 },
-  input: { backgroundColor: '#F8FAFC', fontSize: 16, marginBottom: 14 },
   switchRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: '#F8FAFC',
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
+    backgroundColor: '#F4F6FA',
+    borderRadius: 18,
     padding: 14,
     marginBottom: 12,
   },
-  switchTitle: { fontSize: 16, fontWeight: '800', color: MD3_COLORS.onSurface },
-  modalFooter: { flexDirection: 'row', gap: 10, marginTop: 8 },
+  switchTitle: { fontSize: 15.5, fontWeight: '800', color: MD3_COLORS.onSurface },
 });

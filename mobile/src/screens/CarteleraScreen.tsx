@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { View, StyleSheet, ScrollView } from 'react-native';
-import { Text, TextInput, TouchableRipple } from 'react-native-paper';
+import { Text } from 'react-native-paper';
 import { useQuery } from '@tanstack/react-query';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import api from '../lib/api';
@@ -12,7 +12,15 @@ import {
   parseLocalDate,
   type Actividad,
 } from '../types/models';
-import { ScreenHeader, ActionButton, EmptyState } from '../components/MD3Components';
+import {
+  ScreenHeader,
+  ActionButton,
+  EmptyState,
+  FluidCard,
+  FluidInput,
+  FluidSegmentedControl,
+  SpringPressable,
+} from '../components/MD3Components';
 import { CARTELERA_THEMES, shareCarteleraPdf } from '../lib/pdfGenerator';
 
 interface CarteleraScreenProps {
@@ -93,30 +101,34 @@ export default function CarteleraScreen({ onBack }: CarteleraScreenProps) {
     <View style={styles.container}>
       <ScreenHeader
         title="Cartelera Mensual"
-        subtitle="Boletín oficial listo para WhatsApp o imprimir"
+        subtitle="Boletín oficial en alta definición"
         onBack={onBack}
       />
 
-      <ScrollView contentContainerStyle={styles.content}>
-        {/* Selección de Mes y Año */}
-        <View style={styles.card}>
-          <Text style={styles.cardTitle}>1. Mes y Año a publicar</Text>
-          <View style={styles.yearRow}>
-            <TouchableRipple
-              borderless
-              style={styles.yearBtn}
-              onPress={() => setSelectedYear((y) => y - 1)}
-            >
-              <MaterialCommunityIcons name="minus" size={22} color={MD3_COLORS.onSurface} />
-            </TouchableRipple>
-            <Text style={styles.yearText}>{selectedYear}</Text>
-            <TouchableRipple
-              borderless
-              style={styles.yearBtn}
-              onPress={() => setSelectedYear((y) => y + 1)}
-            >
-              <MaterialCommunityIcons name="plus" size={22} color={MD3_COLORS.onSurface} />
-            </TouchableRipple>
+      <ScrollView
+        contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}
+      >
+        <FluidCard delay={20} style={{ marginBottom: 14 }}>
+          <View style={styles.yearHeaderRow}>
+            <Text style={styles.cardTitle}>Período a publicar</Text>
+            <View style={styles.yearStepper}>
+              <SpringPressable
+                haptic
+                style={styles.yearStepBtn}
+                onPress={() => setSelectedYear((y) => y - 1)}
+              >
+                <MaterialCommunityIcons name="minus" size={18} color={MD3_COLORS.onSurface} />
+              </SpringPressable>
+              <Text style={styles.yearText}>{selectedYear}</Text>
+              <SpringPressable
+                haptic
+                style={styles.yearStepBtn}
+                onPress={() => setSelectedYear((y) => y + 1)}
+              >
+                <MaterialCommunityIcons name="plus" size={18} color={MD3_COLORS.onSurface} />
+              </SpringPressable>
+            </View>
           </View>
 
           <ScrollView
@@ -127,148 +139,133 @@ export default function CarteleraScreen({ onBack }: CarteleraScreenProps) {
             {MONTH_NAMES.map((m, idx) => {
               const active = idx === selectedMonth;
               return (
-                <TouchableRipple
+                <SpringPressable
                   key={m}
-                  borderless
+                  haptic
                   onPress={() => setSelectedMonth(idx)}
                   style={[styles.monthChip, active && styles.monthChipActive]}
                 >
                   <Text style={[styles.monthChipText, active && { color: '#FFFFFF' }]}>
                     {m}
                   </Text>
-                </TouchableRipple>
+                </SpringPressable>
               );
             })}
           </ScrollView>
-        </View>
+        </FluidCard>
 
-        {/* Orientación y Estilo */}
-        <View style={styles.card}>
-          <Text style={styles.cardTitle}>2. Orientación y Color</Text>
-          <View style={styles.orientRow}>
-            {(
-              [
-                { id: 'portrait', label: 'Vertical (Carta)', icon: 'file-document-outline' },
-                { id: 'landscape', label: 'Horizontal', icon: 'crop-landscape' },
-              ] as const
-            ).map((opt) => {
-              const active = orientation === opt.id;
-              return (
-                <TouchableRipple
-                  key={opt.id}
-                  borderless
-                  onPress={() => setOrientation(opt.id)}
-                  style={[styles.orientBtn, active && styles.orientBtnActive]}
-                >
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                    <MaterialCommunityIcons
-                      name={opt.icon as any}
-                      size={20}
-                      color={active ? '#FFFFFF' : MD3_COLORS.onSurface}
-                    />
-                    <Text style={[styles.orientText, active && { color: '#FFFFFF' }]}>
-                      {opt.label}
-                    </Text>
-                  </View>
-                </TouchableRipple>
-              );
-            })}
+        <FluidCard delay={60} style={{ marginBottom: 14 }}>
+          <Text style={[styles.cardTitle, { marginBottom: 10 }]}>
+            Formato y Paleta Editorial
+          </Text>
+          <View style={{ marginBottom: 14 }}>
+            <FluidSegmentedControl
+              value={orientation}
+              onChange={setOrientation}
+              options={[
+                { key: 'portrait', label: 'Vertical (Carta)', icon: 'file-document-outline' },
+                { key: 'landscape', label: 'Horizontal', icon: 'crop-landscape' },
+              ]}
+            />
           </View>
 
           <View style={styles.themeWrap}>
             {Object.entries(CARTELERA_THEMES).map(([key, th]) => {
               const active = themeKey === key;
               return (
-                <TouchableRipple
+                <SpringPressable
                   key={key}
-                  borderless
+                  haptic
                   onPress={() => setThemeKey(key)}
                   style={[
                     styles.themeChip,
-                    active && { borderColor: th.accent, borderWidth: 2, backgroundColor: '#F8FAFC' },
+                    active && { backgroundColor: '#EEF2FF', borderColor: th.accent, borderWidth: 1.5 },
                   ]}
                 >
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                     <View
                       style={{
-                        width: 18,
-                        height: 18,
-                        borderRadius: 9,
+                        width: 16,
+                        height: 16,
+                        borderRadius: 8,
                         backgroundColor: th.accent,
                       }}
                     />
-                    <Text style={styles.themeChipText}>{th.name}</Text>
+                    <Text style={[styles.themeChipText, active && { fontWeight: '800' }]}>
+                      {th.name}
+                    </Text>
                   </View>
-                </TouchableRipple>
+                </SpringPressable>
               );
             })}
           </View>
-        </View>
+        </FluidCard>
 
-        {/* Versículo */}
-        <View style={styles.card}>
-          <Text style={styles.cardTitle}>3. Versículo o Lema del Mes</Text>
-          <TextInput
-            mode="outlined"
+        <FluidCard delay={100} style={{ marginBottom: 14 }}>
+          <Text style={[styles.cardTitle, { marginBottom: 10 }]}>
+            Lema o Versículo del Mes
+          </Text>
+          <FluidInput
             value={verseText}
             onChangeText={setVerseText}
             multiline
-            numberOfLines={2}
-            style={{ backgroundColor: '#F8FAFC', fontSize: 15, marginBottom: 10 }}
-            outlineStyle={{ borderRadius: 14 }}
+            compact
+            icon="format-quote-open"
           />
           {VERSE_SUGGESTIONS.map((v, i) => (
-            <TouchableRipple
+            <SpringPressable
               key={i}
-              borderless
+              haptic
               onPress={() => setVerseText(v)}
               style={styles.verseSug}
             >
               <Text style={styles.verseSugText} numberOfLines={2}>
                 {v}
               </Text>
-            </TouchableRipple>
+            </SpringPressable>
           ))}
-        </View>
+        </FluidCard>
 
-        {/* Selección de actividades */}
-        <View style={styles.card}>
+        <FluidCard delay={140} style={{ marginBottom: 18 }}>
           <View style={styles.actHeader}>
             <Text style={styles.cardTitle}>
-              4. Actividades incluidas ({displayedActivities.length}/{monthActivities.length})
+              Actividades ({displayedActivities.length}/{monthActivities.length})
             </Text>
-            <View style={{ flexDirection: 'row', gap: 10 }}>
-              <TouchableRipple onPress={() => setSelectedIds(monthActivities.map((a) => a.id))}>
+            <View style={{ flexDirection: 'row', gap: 12 }}>
+              <SpringPressable
+                haptic
+                onPress={() => setSelectedIds(monthActivities.map((a) => a.id))}
+              >
                 <Text style={styles.linkBtn}>Todas</Text>
-              </TouchableRipple>
-              <TouchableRipple onPress={() => setSelectedIds([])}>
+              </SpringPressable>
+              <SpringPressable haptic onPress={() => setSelectedIds([])}>
                 <Text style={[styles.linkBtn, { color: MD3_COLORS.textMuted }]}>Ninguna</Text>
-              </TouchableRipple>
+              </SpringPressable>
             </View>
           </View>
 
           {monthActivities.length === 0 ? (
             <EmptyState
               icon="calendar-remove-outline"
-              title="Sin actividades en este mes"
-              subtitle={`No hay actividades registradas en ${MONTH_NAMES[selectedMonth]} ${selectedYear}.`}
+              title="Mes sin actividades"
+              subtitle={`No hay registros en ${MONTH_NAMES[selectedMonth]} ${selectedYear}.`}
             />
           ) : (
             monthActivities.map((act) => {
               const checked = selectedIds.includes(act.id);
               const d = parseLocalDate(act.fecha);
               return (
-                <TouchableRipple
+                <SpringPressable
                   key={act.id}
-                  borderless
+                  haptic
                   onPress={() => toggleId(act.id)}
                   style={[styles.checkRow, checked && styles.checkRowActive]}
                 >
                   <View style={styles.checkRowInner}>
                     <MaterialCommunityIcons
-                      name={checked ? 'checkbox-marked' : 'checkbox-blank-outline'}
-                      size={26}
-                      color={checked ? MD3_COLORS.primary : MD3_COLORS.outline}
+                      name={checked ? 'checkbox-marked-circle' : 'checkbox-blank-circle-outline'}
+                      size={24}
+                      color={checked ? MD3_COLORS.secondary : '#CBD5E1'}
                     />
                     <View style={styles.dayMini}>
                       <Text style={styles.dayMiniText}>
@@ -279,15 +276,16 @@ export default function CarteleraScreen({ onBack }: CarteleraScreenProps) {
                       {act.actividad}
                     </Text>
                   </View>
-                </TouchableRipple>
+                </SpringPressable>
               );
             })
           )}
-        </View>
+        </FluidCard>
 
         <ActionButton
-          label={exporting ? 'Generando PDF HD...' : 'Compartir / Descargar PDF Oficial'}
+          label={exporting ? 'Preparando PDF HD...' : 'Compartir / Descargar PDF Oficial'}
           icon="file-pdf-box"
+          variant="secondary"
           loading={exporting}
           onPress={handleExport}
           fullWidth
@@ -299,104 +297,80 @@ export default function CarteleraScreen({ onBack }: CarteleraScreenProps) {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: MD3_COLORS.background },
-  content: { padding: 16, paddingBottom: 40 },
-  card: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 22,
-    borderWidth: 1.2,
-    borderColor: MD3_COLORS.outlineVariant,
-    padding: 18,
-    marginBottom: 16,
-  },
+  content: { paddingHorizontal: 18, paddingTop: 6, paddingBottom: 40 },
   cardTitle: {
-    fontSize: 17,
-    fontWeight: '800',
+    fontSize: 16.5,
+    fontWeight: '900',
     color: MD3_COLORS.onSurface,
-    marginBottom: 12,
   },
-  yearRow: {
+  yearHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: 18,
+    justifyContent: 'space-between',
   },
-  yearBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 12,
-    backgroundColor: MD3_COLORS.surfaceVariant,
+  yearStepper: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: '#F4F6FA',
+    borderRadius: 14,
+    padding: 4,
+  },
+  yearStepBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    backgroundColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  yearText: { fontSize: 20, fontWeight: '900', color: MD3_COLORS.onSurface },
+  yearText: { fontSize: 16, fontWeight: '900', color: MD3_COLORS.onSurface },
   monthChip: {
-    paddingHorizontal: 16,
-    height: 44,
-    borderRadius: 12,
-    backgroundColor: '#F1F5F9',
+    paddingHorizontal: 15,
+    height: 40,
+    borderRadius: 13,
+    backgroundColor: '#F4F6FA',
     justifyContent: 'center',
   },
   monthChipActive: { backgroundColor: MD3_COLORS.primary },
-  monthChipText: { fontSize: 15, fontWeight: '800', color: MD3_COLORS.onSurface },
-  orientRow: { flexDirection: 'row', gap: 10, marginBottom: 14 },
-  orientBtn: {
-    flex: 1,
-    height: 48,
-    borderRadius: 14,
-    borderWidth: 1.2,
-    borderColor: MD3_COLORS.outlineVariant,
-    backgroundColor: '#F8FAFC',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  orientBtnActive: {
-    backgroundColor: MD3_COLORS.primary,
-    borderColor: MD3_COLORS.primary,
-  },
-  orientText: { fontSize: 14, fontWeight: '800', color: MD3_COLORS.onSurface },
+  monthChipText: { fontSize: 14, fontWeight: '800', color: MD3_COLORS.onSurface },
   themeWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   themeChip: {
-    paddingHorizontal: 12,
-    height: 44,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: MD3_COLORS.outlineVariant,
+    paddingHorizontal: 13,
+    height: 42,
+    borderRadius: 14,
+    backgroundColor: '#F4F6FA',
     justifyContent: 'center',
   },
-  themeChipText: { fontSize: 14, fontWeight: '700', color: MD3_COLORS.onSurface },
+  themeChipText: { fontSize: 13.5, fontWeight: '700', color: MD3_COLORS.onSurface },
   verseSug: {
     backgroundColor: '#F8FAFC',
-    borderRadius: 12,
+    borderRadius: 13,
     padding: 10,
     marginBottom: 6,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
   },
-  verseSugText: { fontSize: 13, color: MD3_COLORS.onSurfaceVariant, fontStyle: 'italic' },
+  verseSugText: { fontSize: 12.5, color: MD3_COLORS.onSurfaceVariant, fontStyle: 'italic' },
   actHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    flexWrap: 'wrap',
-    marginBottom: 8,
+    marginBottom: 12,
   },
-  linkBtn: { fontSize: 14, fontWeight: '800', color: MD3_COLORS.secondary },
+  linkBtn: { fontSize: 13.5, fontWeight: '800', color: MD3_COLORS.secondary },
   checkRow: {
     padding: 12,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderRadius: 16,
     marginBottom: 8,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: '#F8FAFC',
   },
-  checkRowActive: { backgroundColor: '#F8FAFC', borderColor: MD3_COLORS.outline },
+  checkRowActive: { backgroundColor: '#EFF6FF' },
   checkRowInner: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   dayMini: {
-    backgroundColor: '#E2E8F0',
+    backgroundColor: '#FFFFFF',
     paddingHorizontal: 8,
     paddingVertical: 4,
     borderRadius: 8,
   },
-  dayMiniText: { fontSize: 12, fontWeight: '800', color: MD3_COLORS.onSurface },
-  checkActTitle: { flex: 1, fontSize: 15, fontWeight: '700', color: MD3_COLORS.onSurface },
+  dayMiniText: { fontSize: 11.5, fontWeight: '800', color: MD3_COLORS.onSurface },
+  checkActTitle: { flex: 1, fontSize: 14.5, fontWeight: '700', color: MD3_COLORS.onSurface },
 });

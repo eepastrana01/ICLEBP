@@ -2,17 +2,16 @@ import React, { useState, useMemo } from 'react';
 import {
   View,
   StyleSheet,
-  ScrollView,
+  FlatList,
   RefreshControl,
-  Modal as RNModal,
-  Pressable,
 } from 'react-native';
-import { Text, TextInput, TouchableRipple, Switch } from 'react-native-paper';
+import { Text, Switch } from 'react-native-paper';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import Animated, { FadeInDown } from 'react-native-reanimated';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import api from '../lib/api';
 import { useAuth } from '../context/AuthContext';
-import { MD3_COLORS } from '../theme/md3Theme';
+import { MD3_COLORS, SOFT_SHADOW } from '../theme/md3Theme';
 import {
   canWriteModule,
   formatReadableDate,
@@ -26,6 +25,10 @@ import {
   DatePickerField,
   ConfirmDialog,
   EmptyState,
+  FluidInput,
+  SmoothSheet,
+  SpringPressable,
+  SkeletonList,
 } from '../components/MD3Components';
 
 interface MembersScreenProps {
@@ -38,7 +41,7 @@ export default function MembersScreen({ onNavigate }: MembersScreenProps) {
   const canWrite = canWriteModule(user, 'miembros');
 
   const [search, setSearch] = useState('');
-  const [modalOpen, setModalOpen] = useState(false);
+  const [sheetOpen, setSheetOpen] = useState(false);
   const [editing, setEditing] = useState<Miembro | null>(null);
 
   const [nombre, setNombre] = useState('');
@@ -75,7 +78,7 @@ export default function MembersScreen({ onNavigate }: MembersScreenProps) {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['miembros'] });
-      setModalOpen(false);
+      setSheetOpen(false);
       showToast(editing ? 'Miembro actualizado' : 'Miembro registrado', 'success');
     },
     onError: (err: any) =>
@@ -87,7 +90,7 @@ export default function MembersScreen({ onNavigate }: MembersScreenProps) {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['miembros'] });
       setDeleteTarget(null);
-      showToast('Miembro eliminado del directorio', 'info');
+      showToast('Miembro retirado del directorio', 'info');
     },
     onError: () => showToast('No se pudo eliminar el miembro', 'error'),
   });
@@ -99,7 +102,7 @@ export default function MembersScreen({ onNavigate }: MembersScreenProps) {
     setCongregacion('Colonia Unión');
     setBautizado(true);
     setConfirmado(false);
-    setModalOpen(true);
+    setSheetOpen(true);
   };
 
   const openEdit = (m: Miembro) => {
@@ -109,7 +112,7 @@ export default function MembersScreen({ onNavigate }: MembersScreenProps) {
     setCongregacion(m.congregacion || '');
     setBautizado(Boolean(m.bautizado));
     setConfirmado(Boolean(m.confirmado));
-    setModalOpen(true);
+    setSheetOpen(true);
   };
 
   const filtered = useMemo(() => {
@@ -128,92 +131,125 @@ export default function MembersScreen({ onNavigate }: MembersScreenProps) {
   return (
     <View style={styles.container}>
       <ScreenHeader
-        title="Miembros"
-        subtitle={`${miembros.length} hermanos registrados`}
-        rightActionIcon={canWrite ? 'account-plus' : 'cake-variant'}
+        title="Comunidad"
+        subtitle={`${miembros.length} miembros en el directorio`}
+        rightActionIcon={canWrite ? 'account-plus-outline' : 'cake-variant-outline'}
         rightActionLabel={canWrite ? 'Nuevo' : 'Cumpleaños'}
         onRightAction={canWrite ? openCreate : () => onNavigate('cumpleaneros')}
       />
 
-      <ScrollView
+      <FlatList
+        data={isLoading ? [] : filtered}
+        keyExtractor={(item) => String(item.id)}
+        showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.content}
         refreshControl={
-          <RefreshControl refreshing={isRefetching || isLoading} onRefresh={() => { refetch(); }} />
-        }
-      >
-        {/* Resumen de Membresía */}
-        <View style={styles.statsRow}>
-          <View style={styles.statCard}>
-            <Text style={styles.statVal}>{miembros.length}</Text>
-            <Text style={styles.statLbl}>Total</Text>
-          </View>
-          <View style={styles.statCard}>
-            <Text style={[styles.statVal, { color: MD3_COLORS.secondary }]}>
-              {bautizadosCount}
-            </Text>
-            <Text style={styles.statLbl}>Bautizados</Text>
-          </View>
-          <View style={styles.statCard}>
-            <Text style={[styles.statVal, { color: MD3_COLORS.tertiary }]}>
-              {confirmadosCount}
-            </Text>
-            <Text style={styles.statLbl}>Confirmados</Text>
-          </View>
-        </View>
-
-        {/* Acceso rápido a Cumpleañeros y Bautismos */}
-        <View style={styles.shortcutRow}>
-          <TouchableRipple
-            borderless
-            onPress={() => onNavigate('cumpleaneros')}
-            style={[styles.shortcutBtn, { backgroundColor: '#FFF1F2', borderColor: '#FECDD3' }]}
-          >
-            <View style={styles.shortcutInner}>
-              <MaterialCommunityIcons name="cake-variant" size={22} color="#BE123C" />
-              <Text style={[styles.shortcutText, { color: '#9F1239' }]}>Cumpleañeros</Text>
-            </View>
-          </TouchableRipple>
-
-          <TouchableRipple
-            borderless
-            onPress={() => onNavigate('bautismos')}
-            style={[styles.shortcutBtn, { backgroundColor: '#EFF6FF', borderColor: '#BFDBFE' }]}
-          >
-            <View style={styles.shortcutInner}>
-              <MaterialCommunityIcons name="script-text" size={22} color="#1E3A8A" />
-              <Text style={[styles.shortcutText, { color: '#1E3A8A' }]}>Fe de Bautismo</Text>
-            </View>
-          </TouchableRipple>
-        </View>
-
-        <TextInput
-          mode="outlined"
-          value={search}
-          onChangeText={setSearch}
-          placeholder="Buscar por nombre o sector..."
-          style={styles.searchInput}
-          outlineStyle={{ borderRadius: 16, borderColor: MD3_COLORS.outlineVariant }}
-          left={<TextInput.Icon icon="magnify" />}
-          right={search ? <TextInput.Icon icon="close" onPress={() => setSearch('')} /> : null}
-        />
-
-        {filtered.length === 0 ? (
-          <EmptyState
-            icon="account-search-outline"
-            title="No se encontraron miembros"
-            subtitle="Intenta con otro nombre o registra un nuevo miembro."
+          <RefreshControl
+            refreshing={isRefetching}
+            onRefresh={() => {
+              refetch();
+            }}
+            tintColor={MD3_COLORS.secondary}
           />
-        ) : (
-          filtered.map((m) => {
-            const initials = m.nombre
-              .split(' ')
-              .slice(0, 2)
-              .map((w) => w[0] || '')
-              .join('')
-              .toUpperCase();
+        }
+        ListHeaderComponent={
+          <View>
+            {/* Sub-navegación rápida de Comunidad */}
+            <View style={styles.subNavRow}>
+              <SpringPressable
+                haptic
+                onPress={() => onNavigate('cumpleaneros')}
+                style={[styles.subNavCard, SOFT_SHADOW]}
+              >
+                <View style={[styles.subNavIcon, { backgroundColor: '#FFF1F2' }]}>
+                  <MaterialCommunityIcons name="cake-variant" size={20} color="#E11D48" />
+                </View>
+                <Text style={styles.subNavTitle}>Cumpleaños</Text>
+              </SpringPressable>
 
-            return (
-              <View key={m.id} style={styles.memberCard}>
+              <SpringPressable
+                haptic
+                onPress={() => onNavigate('bautismos')}
+                style={[styles.subNavCard, SOFT_SHADOW]}
+              >
+                <View style={[styles.subNavIcon, { backgroundColor: '#EFF6FF' }]}>
+                  <MaterialCommunityIcons name="script-text" size={20} color="#1D4ED8" />
+                </View>
+                <Text style={styles.subNavTitle}>Bautismos</Text>
+              </SpringPressable>
+
+              <SpringPressable
+                haptic
+                onPress={() => onNavigate('equipo')}
+                style={[styles.subNavCard, SOFT_SHADOW]}
+              >
+                <View style={[styles.subNavIcon, { backgroundColor: '#F5F3FF' }]}>
+                  <MaterialCommunityIcons name="shield-account" size={20} color="#7C3AED" />
+                </View>
+                <Text style={styles.subNavTitle}>Equipo</Text>
+              </SpringPressable>
+            </View>
+
+            {/* Estadísticas limpias */}
+            <View style={[styles.statsBar, SOFT_SHADOW]}>
+              <View style={styles.statCol}>
+                <Text style={styles.statVal}>{miembros.length}</Text>
+                <Text style={styles.statLbl}>Total</Text>
+              </View>
+              <View style={styles.statDivider} />
+              <View style={styles.statCol}>
+                <Text style={[styles.statVal, { color: MD3_COLORS.secondary }]}>
+                  {bautizadosCount}
+                </Text>
+                <Text style={styles.statLbl}>Bautizados</Text>
+              </View>
+              <View style={styles.statDivider} />
+              <View style={styles.statCol}>
+                <Text style={[styles.statVal, { color: MD3_COLORS.tertiary }]}>
+                  {confirmadosCount}
+                </Text>
+                <Text style={styles.statLbl}>Confirmados</Text>
+              </View>
+            </View>
+
+            <FluidInput
+              value={search}
+              onChangeText={setSearch}
+              placeholder="Buscar miembro o sector..."
+              icon="magnify"
+              rightIcon={search ? 'close-circle' : undefined}
+              onRightPress={() => setSearch('')}
+            />
+
+            {isLoading && <SkeletonList count={4} />}
+          </View>
+        }
+        ListEmptyComponent={
+          !isLoading ? (
+            <EmptyState
+              icon="account-search-outline"
+              title="Sin resultados"
+              subtitle="Intenta buscar con otro nombre o registra un nuevo miembro."
+            />
+          ) : undefined
+        }
+        renderItem={({ item: m, index }) => {
+          const initials = m.nombre
+            .split(' ')
+            .slice(0, 2)
+            .map((w) => w[0] || '')
+            .join('')
+            .toUpperCase();
+
+          return (
+            <Animated.View
+              entering={FadeInDown.duration(260).delay(Math.min(index, 6) * 35)}
+            >
+              <SpringPressable
+                onPress={canWrite ? () => openEdit(m) : undefined}
+                scaleDown={0.984}
+                style={[styles.memberCard, SOFT_SHADOW]}
+              >
                 <View style={styles.memberMain}>
                   <View style={styles.avatar}>
                     <Text style={styles.avatarText}>{initials || 'MB'}</Text>
@@ -221,166 +257,155 @@ export default function MembersScreen({ onNavigate }: MembersScreenProps) {
                   <View style={{ flex: 1 }}>
                     <Text style={styles.memberName}>{m.nombre}</Text>
                     <Text style={styles.memberMeta}>
-                      Nacimiento: {formatReadableDate(m.fecha_nacimiento)}
+                      {formatReadableDate(m.fecha_nacimiento)}
+                      {m.congregacion ? ` • ${m.congregacion}` : ''}
                     </Text>
-                    {m.congregacion ? (
-                      <Text style={styles.memberSector}>Sector: {m.congregacion}</Text>
-                    ) : null}
 
                     <View style={styles.badgesRow}>
                       {m.bautizado && (
-                        <View style={[styles.badge, { backgroundColor: '#DBEAFE' }]}>
-                          <Text style={[styles.badgeTxt, { color: '#1E3A8A' }]}>Bautizado</Text>
+                        <View style={[styles.badge, { backgroundColor: '#EFF6FF' }]}>
+                          <Text style={[styles.badgeTxt, { color: '#1D4ED8' }]}>
+                            Bautizado
+                          </Text>
                         </View>
                       )}
                       {m.confirmado && (
-                        <View style={[styles.badge, { backgroundColor: '#D1FAE5' }]}>
-                          <Text style={[styles.badgeTxt, { color: '#065F46' }]}>Confirmado</Text>
+                        <View style={[styles.badge, { backgroundColor: '#ECFDF5' }]}>
+                          <Text style={[styles.badgeTxt, { color: '#059669' }]}>
+                            Confirmado
+                          </Text>
                         </View>
                       )}
                     </View>
                   </View>
+
+                  {canWrite && (
+                    <View style={{ gap: 6 }}>
+                      <SpringPressable
+                        haptic
+                        onPress={() => openEdit(m)}
+                        style={styles.miniAction}
+                      >
+                        <MaterialCommunityIcons
+                          name="pencil-outline"
+                          size={18}
+                          color="#475569"
+                        />
+                      </SpringPressable>
+                      <SpringPressable
+                        haptic
+                        onPress={() => setDeleteTarget(m)}
+                        style={[styles.miniAction, { backgroundColor: '#FFF1F2' }]}
+                      >
+                        <MaterialCommunityIcons
+                          name="trash-can-outline"
+                          size={18}
+                          color={MD3_COLORS.error}
+                        />
+                      </SpringPressable>
+                    </View>
+                  )}
                 </View>
+              </SpringPressable>
+            </Animated.View>
+          );
+        }}
+      />
 
-                {canWrite && (
-                  <View style={styles.cardActions}>
-                    <ActionButton
-                      label="Editar"
-                      icon="pencil-outline"
-                      variant="tonal"
-                      compact
-                      onPress={() => openEdit(m)}
-                    />
-                    <ActionButton
-                      label="Eliminar"
-                      icon="trash-can-outline"
-                      variant="danger"
-                      compact
-                      onPress={() => setDeleteTarget(m)}
-                    />
-                  </View>
-                )}
-              </View>
-            );
-          })
-        )}
-      </ScrollView>
-
-      {/* Modal Formulario Miembro */}
-      <RNModal
-        visible={modalOpen}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setModalOpen(false)}
-      >
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>
-                {editing ? 'Editar Miembro' : 'Registrar Miembro'}
-              </Text>
-              <Pressable onPress={() => setModalOpen(false)} hitSlop={12}>
-                <MaterialCommunityIcons
-                  name="close"
-                  size={26}
-                  color={MD3_COLORS.onSurfaceVariant}
-                />
-              </Pressable>
+      <SmoothSheet
+        visible={sheetOpen}
+        onClose={() => setSheetOpen(false)}
+        title={editing ? 'Editar Miembro' : 'Nuevo Miembro'}
+        subtitle="Expediente del directorio congregacional"
+        footer={
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <View style={{ flex: 1 }}>
+              <ActionButton
+                label="Cancelar"
+                variant="tonal"
+                onPress={() => setSheetOpen(false)}
+                fullWidth
+              />
             </View>
-
-            <ScrollView showsVerticalScrollIndicator={false}>
-              <Text style={styles.label}>Nombre Completo</Text>
-              <TextInput
-                mode="outlined"
-                value={nombre}
-                onChangeText={setNombre}
-                placeholder="Ej. María Elena Rodríguez"
-                style={styles.input}
-                outlineStyle={{ borderRadius: 16 }}
+            <View style={{ flex: 1 }}>
+              <ActionButton
+                label="Guardar"
+                icon="check"
+                loading={saveMutation.isPending}
+                onPress={() => {
+                  if (!nombre.trim()) {
+                    showToast('Ingresa el nombre completo del miembro', 'error');
+                    return;
+                  }
+                  saveMutation.mutate();
+                }}
+                fullWidth
               />
-
-              <DatePickerField
-                label="Fecha de Nacimiento"
-                value={fechaNac}
-                onChange={setFechaNac}
-                minYear={1920}
-                maxYear={new Date().getFullYear()}
-              />
-
-              <Text style={styles.label}>Congregación o Sector</Text>
-              <TextInput
-                mode="outlined"
-                value={congregacion}
-                onChangeText={setCongregacion}
-                placeholder="Ej. Colonia Unión / Damas / Jóvenes"
-                style={styles.input}
-                outlineStyle={{ borderRadius: 16 }}
-              />
-
-              <Pressable
-                onPress={() => setBautizado((v) => !v)}
-                style={styles.switchRow}
-              >
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.switchTitle}>Miembro Bautizado</Text>
-                  <Text style={styles.switchSub}>Ha recibido el Santo Bautismo</Text>
-                </View>
-                <Switch
-                  value={bautizado}
-                  onValueChange={setBautizado}
-                  color={MD3_COLORS.secondary}
-                />
-              </Pressable>
-
-              <Pressable
-                onPress={() => setConfirmado((v) => !v)}
-                style={styles.switchRow}
-              >
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.switchTitle}>Miembro Confirmado</Text>
-                  <Text style={styles.switchSub}>Confirmó su fe en la congregación</Text>
-                </View>
-                <Switch
-                  value={confirmado}
-                  onValueChange={setConfirmado}
-                  color={MD3_COLORS.tertiary}
-                />
-              </Pressable>
-            </ScrollView>
-
-            <View style={styles.modalFooter}>
-              <View style={{ flex: 1 }}>
-                <ActionButton
-                  label="Cancelar"
-                  variant="tonal"
-                  onPress={() => setModalOpen(false)}
-                  fullWidth
-                />
-              </View>
-              <View style={{ flex: 1 }}>
-                <ActionButton
-                  label="Guardar"
-                  icon="check"
-                  loading={saveMutation.isPending}
-                  onPress={() => {
-                    if (!nombre.trim()) {
-                      showToast('Escribe el nombre completo del miembro', 'error');
-                      return;
-                    }
-                    saveMutation.mutate();
-                  }}
-                  fullWidth
-                />
-              </View>
             </View>
           </View>
-        </View>
-      </RNModal>
+        }
+      >
+        <FluidInput
+          label="Nombre Completo"
+          value={nombre}
+          onChangeText={setNombre}
+          placeholder="Ej. María Elena Rodríguez"
+          icon="account-outline"
+        />
+
+        <DatePickerField
+          label="Fecha de Nacimiento"
+          value={fechaNac}
+          onChange={setFechaNac}
+          minYear={1920}
+          maxYear={new Date().getFullYear()}
+        />
+
+        <FluidInput
+          label="Congregación o Sector"
+          value={congregacion}
+          onChangeText={setCongregacion}
+          placeholder="Ej. Colonia Unión / Damas / Jóvenes"
+          icon="map-marker-outline"
+        />
+
+        <SpringPressable
+          haptic
+          onPress={() => setBautizado((v) => !v)}
+          style={styles.switchRow}
+        >
+          <View style={{ flex: 1 }}>
+            <Text style={styles.switchTitle}>Miembro Bautizado</Text>
+            <Text style={styles.switchSub}>Ha recibido el Santo Bautismo</Text>
+          </View>
+          <Switch
+            value={bautizado}
+            onValueChange={setBautizado}
+            color={MD3_COLORS.secondary}
+          />
+        </SpringPressable>
+
+        <SpringPressable
+          haptic
+          onPress={() => setConfirmado((v) => !v)}
+          style={styles.switchRow}
+        >
+          <View style={{ flex: 1 }}>
+            <Text style={styles.switchTitle}>Miembro Confirmado</Text>
+            <Text style={styles.switchSub}>Confirmó su fe en la congregación</Text>
+          </View>
+          <Switch
+            value={confirmado}
+            onValueChange={setConfirmado}
+            color={MD3_COLORS.tertiary}
+          />
+        </SpringPressable>
+      </SmoothSheet>
 
       <ConfirmDialog
         visible={Boolean(deleteTarget)}
         title="Eliminar miembro"
-        message={`¿Seguro que deseas retirar a "${deleteTarget?.nombre}" del directorio?`}
+        message={`¿Deseas retirar a "${deleteTarget?.nombre}" del directorio?`}
         confirmLabel="Eliminar"
         danger
         onCancel={() => setDeleteTarget(null)}
@@ -392,96 +417,87 @@ export default function MembersScreen({ onNavigate }: MembersScreenProps) {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: MD3_COLORS.background },
-  content: { padding: 16, paddingBottom: 40 },
-  statsRow: { flexDirection: 'row', gap: 10, marginBottom: 12 },
-  statCard: {
-    flex: 1,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 18,
-    borderWidth: 1,
-    borderColor: MD3_COLORS.outlineVariant,
-    paddingVertical: 14,
-    alignItems: 'center',
+  content: { paddingHorizontal: 18, paddingTop: 6, paddingBottom: 120 },
+  subNavRow: {
+    flexDirection: 'row',
+    gap: 10,
+    marginBottom: 12,
   },
-  statVal: { fontSize: 22, fontWeight: '900', color: MD3_COLORS.onSurface },
-  statLbl: { fontSize: 12, fontWeight: '700', color: MD3_COLORS.onSurfaceVariant, marginTop: 2 },
-  shortcutRow: { flexDirection: 'row', gap: 10, marginBottom: 12 },
-  shortcutBtn: {
+  subNavCard: {
     flex: 1,
-    height: 50,
-    borderRadius: 16,
-    borderWidth: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  shortcutInner: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  shortcutText: { fontSize: 14, fontWeight: '800' },
-  searchInput: { backgroundColor: '#FFFFFF', marginBottom: 14, fontSize: 16 },
-  memberCard: {
     backgroundColor: '#FFFFFF',
     borderRadius: 20,
-    borderWidth: 1.2,
-    borderColor: MD3_COLORS.outlineVariant,
-    padding: 16,
-    marginBottom: 10,
+    paddingVertical: 12,
+    paddingHorizontal: 10,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: MD3_COLORS.hairline,
   },
-  memberMain: { flexDirection: 'row', alignItems: 'flex-start', gap: 14 },
+  subNavIcon: {
+    width: 38,
+    height: 38,
+    borderRadius: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 6,
+  },
+  subNavTitle: {
+    fontSize: 12.5,
+    fontWeight: '800',
+    color: MD3_COLORS.onSurface,
+  },
+  statsBar: {
+    flexDirection: 'row',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 22,
+    paddingVertical: 14,
+    marginBottom: 14,
+    borderWidth: 1,
+    borderColor: MD3_COLORS.hairline,
+  },
+  statCol: { flex: 1, alignItems: 'center' },
+  statDivider: { width: 1, backgroundColor: 'rgba(15,23,42,0.06)' },
+  statVal: { fontSize: 21, fontWeight: '900', color: MD3_COLORS.onSurface },
+  statLbl: { fontSize: 12, fontWeight: '700', color: MD3_COLORS.textMuted, marginTop: 2 },
+  memberCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 24,
+    borderWidth: 1,
+    borderColor: MD3_COLORS.hairline,
+    padding: 16,
+    marginBottom: 11,
+  },
+  memberMain: { flexDirection: 'row', alignItems: 'center', gap: 13 },
   avatar: {
-    width: 52,
-    height: 52,
-    borderRadius: 16,
+    width: 50,
+    height: 50,
+    borderRadius: 17,
     backgroundColor: MD3_COLORS.primary,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  avatarText: { color: '#FFFFFF', fontSize: 17, fontWeight: '900' },
-  memberName: { fontSize: 17, fontWeight: '800', color: MD3_COLORS.onSurface },
-  memberMeta: { fontSize: 14, color: MD3_COLORS.onSurfaceVariant, marginTop: 3 },
-  memberSector: { fontSize: 13, fontWeight: '700', color: MD3_COLORS.textMuted, marginTop: 2 },
-  badgesRow: { flexDirection: 'row', gap: 8, marginTop: 8, flexWrap: 'wrap' },
-  badge: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 8 },
-  badgeTxt: { fontSize: 12, fontWeight: '800' },
-  cardActions: {
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
-    gap: 8,
-    marginTop: 12,
-    paddingTop: 10,
-    borderTopWidth: 1,
-    borderTopColor: '#F1F5F9',
-  },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(15,23,42,0.55)',
-    justifyContent: 'flex-end',
-  },
-  modalCard: {
-    backgroundColor: '#FFFFFF',
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
-    padding: 22,
-    maxHeight: '90%',
-  },
-  modalHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
+  avatarText: { color: '#FFFFFF', fontSize: 16, fontWeight: '900' },
+  memberName: { fontSize: 16.5, fontWeight: '800', color: MD3_COLORS.onSurface },
+  memberMeta: { fontSize: 13, fontWeight: '600', color: MD3_COLORS.textMuted, marginTop: 2 },
+  badgesRow: { flexDirection: 'row', gap: 6, marginTop: 7, flexWrap: 'wrap' },
+  badge: { paddingHorizontal: 9, paddingVertical: 3, borderRadius: 8 },
+  badgeTxt: { fontSize: 11.5, fontWeight: '800' },
+  miniAction: {
+    width: 34,
+    height: 34,
+    borderRadius: 11,
+    backgroundColor: '#F1F5F9',
     alignItems: 'center',
-    marginBottom: 14,
+    justifyContent: 'center',
   },
-  modalTitle: { fontSize: 21, fontWeight: '900', color: MD3_COLORS.onSurface },
-  label: { fontSize: 14, fontWeight: '800', color: MD3_COLORS.onSurface, marginBottom: 6 },
-  input: { backgroundColor: '#F8FAFC', fontSize: 16, marginBottom: 14 },
   switchRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#F8FAFC',
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
+    backgroundColor: '#F4F6FA',
+    borderRadius: 18,
     padding: 14,
     marginBottom: 12,
   },
-  switchTitle: { fontSize: 16, fontWeight: '800', color: MD3_COLORS.onSurface },
-  switchSub: { fontSize: 13, color: MD3_COLORS.onSurfaceVariant, marginTop: 2 },
-  modalFooter: { flexDirection: 'row', gap: 10, marginTop: 8 },
+  switchTitle: { fontSize: 15.5, fontWeight: '800', color: MD3_COLORS.onSurface },
+  switchSub: { fontSize: 12.5, color: MD3_COLORS.textMuted, marginTop: 2 },
 });

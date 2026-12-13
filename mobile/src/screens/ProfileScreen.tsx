@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { View, StyleSheet, ScrollView } from 'react-native';
-import { Text, TextInput } from 'react-native-paper';
+import { Text } from 'react-native-paper';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { LinearGradient } from 'expo-linear-gradient';
 import api from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { MD3_COLORS } from '../theme/md3Theme';
@@ -10,6 +11,8 @@ import {
   ScreenHeader,
   ActionButton,
   ConfirmDialog,
+  FluidCard,
+  FluidInput,
 } from '../components/MD3Components';
 
 export default function ProfileScreen({ onBack }: { onBack?: () => void }) {
@@ -64,12 +67,20 @@ export default function ProfileScreen({ onBack }: { onBack?: () => void }) {
     <View style={styles.container}>
       <ScreenHeader
         title="Mi Perfil"
-        subtitle="Datos personales y seguridad"
+        subtitle="Cuenta personal y seguridad"
         onBack={onBack}
       />
 
-      <ScrollView contentContainerStyle={styles.content}>
-        <View style={styles.userHero}>
+      <ScrollView
+        contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}
+      >
+        <LinearGradient
+          colors={['#0B1120', '#172554', '#1E3A8A']}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={styles.userHero}
+        >
           <View style={styles.avatar}>
             <Text style={styles.avatarTxt}>
               {(user?.username || 'US').substring(0, 2).toUpperCase()}
@@ -78,69 +89,53 @@ export default function ProfileScreen({ onBack }: { onBack?: () => void }) {
           <View style={{ flex: 1 }}>
             <Text style={styles.userName}>{user?.nombre_completo || user?.username}</Text>
             <Text style={styles.userMeta}>
-              Usuario: @{user?.username} • Rol: {(user?.rol || '').toUpperCase()}
+              @{user?.username} • Rol: {(user?.rol || '').toUpperCase()}
             </Text>
           </View>
-        </View>
+        </LinearGradient>
 
-        <View style={styles.card}>
+        <FluidCard delay={60} style={{ marginBottom: 16 }}>
           <Text style={styles.sectionTitle}>Datos de Contacto</Text>
 
-          <Text style={styles.label}>Teléfono Celular</Text>
-          <TextInput
-            mode="outlined"
+          <FluidInput
+            label="Teléfono Celular"
             value={telefono}
             onChangeText={setTelefono}
             keyboardType="phone-pad"
             placeholder="Ej. +504 9988-7766"
-            style={styles.input}
-            outlineStyle={{ borderRadius: 16 }}
-            left={<TextInput.Icon icon="phone-outline" />}
+            icon="phone-outline"
           />
 
-          <Text style={styles.label}>Correo Electrónico</Text>
-          <TextInput
-            mode="outlined"
+          <FluidInput
+            label="Correo Electrónico"
             value={correo}
             onChangeText={setCorreo}
             keyboardType="email-address"
             autoCapitalize="none"
             placeholder="correo@ejemplo.com"
-            style={styles.input}
-            outlineStyle={{ borderRadius: 16 }}
-            left={<TextInput.Icon icon="email-outline" />}
+            icon="email-outline"
           />
 
-          <Text style={styles.label}>Dirección o Colonia</Text>
-          <TextInput
-            mode="outlined"
+          <FluidInput
+            label="Dirección o Colonia"
             value={direccion}
             onChangeText={setDireccion}
             placeholder="Colonia Unión, San Pedro Sula"
-            style={styles.input}
-            outlineStyle={{ borderRadius: 16 }}
-            left={<TextInput.Icon icon="map-marker-outline" />}
+            icon="map-marker-outline"
           />
 
-          <Text style={[styles.sectionTitle, { marginTop: 10 }]}>
+          <Text style={[styles.sectionTitle, { marginTop: 6 }]}>
             Cambiar Contraseña (Opcional)
           </Text>
-          <TextInput
-            mode="outlined"
+          <FluidInput
             value={password}
             onChangeText={setPassword}
             secureTextEntry={!showPass}
             autoCapitalize="none"
-            placeholder="Dejar en blanco si no deseas cambiarla"
-            style={styles.input}
-            outlineStyle={{ borderRadius: 16 }}
-            left={<TextInput.Icon icon="lock-outline" />}
-            right={
-              <TextInput.Icon
-                icon={showPass ? 'eye-off-outline' : 'eye-outline'}
-                onPress={() => setShowPass((v) => !v)}
-              />
-            }
+            placeholder="Dejar vacío para mantener la actual"
+            icon="lock-outline"
+            rightIcon={showPass ? 'eye-off-outline' : 'eye-outline'}
+            onRightPress={() => setShowPass((v) => !v)}
           />
 
           <ActionButton
@@ -150,20 +145,20 @@ export default function ProfileScreen({ onBack }: { onBack?: () => void }) {
             onPress={() => updateMutation.mutate()}
             fullWidth
           />
-        </View>
+        </FluidCard>
 
-        <View style={styles.logoutBox}>
+        <FluidCard delay={120}>
           <Text style={styles.logoutHint}>
-            Solo cierra sesión si vas a prestar este teléfono a otra persona.
+            Tu sesión permanece guardada en este teléfono. Solo necesitas salir si deseas cambiar de cuenta.
           </Text>
           <ActionButton
-            label="Cerrar Sesión en este Teléfono"
+            label="Cerrar Sesión en este Dispositivo"
             icon="logout"
             variant="danger"
             onPress={() => setConfirmLogout(true)}
             fullWidth
           />
-        </View>
+        </FluidCard>
       </ScrollView>
 
       <ConfirmDialog
@@ -181,50 +176,36 @@ export default function ProfileScreen({ onBack }: { onBack?: () => void }) {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: MD3_COLORS.background },
-  content: { padding: 16, paddingBottom: 40 },
+  content: { paddingHorizontal: 18, paddingTop: 6, paddingBottom: 40 },
   userHero: {
-    backgroundColor: MD3_COLORS.primary,
-    borderRadius: 24,
-    padding: 20,
+    borderRadius: 28,
+    padding: 22,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 14,
+    gap: 15,
     marginBottom: 16,
   },
   avatar: {
     width: 60,
     height: 60,
-    borderRadius: 18,
+    borderRadius: 20,
     backgroundColor: 'rgba(255,255,255,0.16)',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  avatarTxt: { color: '#FFFFFF', fontSize: 22, fontWeight: '900' },
+  avatarTxt: { color: '#FFFFFF', fontSize: 21, fontWeight: '900' },
   userName: { color: '#FFFFFF', fontSize: 20, fontWeight: '900' },
   userMeta: { color: '#CBD5E1', fontSize: 13, fontWeight: '700', marginTop: 3 },
-  card: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 24,
-    borderWidth: 1.2,
-    borderColor: MD3_COLORS.outlineVariant,
-    padding: 20,
-    marginBottom: 18,
-  },
   sectionTitle: {
-    fontSize: 17,
+    fontSize: 16.5,
     fontWeight: '900',
     color: MD3_COLORS.onSurface,
     marginBottom: 12,
   },
-  label: { fontSize: 14, fontWeight: '800', color: MD3_COLORS.onSurface, marginBottom: 6 },
-  input: { backgroundColor: '#F8FAFC', fontSize: 16, marginBottom: 14 },
-  logoutBox: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 22,
-    borderWidth: 1,
-    borderColor: '#FECDD3',
-    padding: 18,
-    gap: 10,
+  logoutHint: {
+    fontSize: 13.5,
+    color: MD3_COLORS.textMuted,
+    lineHeight: 20,
+    marginBottom: 14,
   },
-  logoutHint: { fontSize: 14, color: MD3_COLORS.onSurfaceVariant, lineHeight: 20 },
 });

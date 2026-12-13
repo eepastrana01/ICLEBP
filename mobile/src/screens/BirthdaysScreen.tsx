@@ -6,24 +6,28 @@ import {
   RefreshControl,
   Linking,
 } from 'react-native';
-import { Text, TouchableRipple } from 'react-native-paper';
+import { Text } from 'react-native-paper';
 import { useQuery } from '@tanstack/react-query';
+import Animated, { FadeInDown } from 'react-native-reanimated';
+import { LinearGradient } from 'expo-linear-gradient';
 import api from '../lib/api';
 import { useAuth } from '../context/AuthContext';
-import { MD3_COLORS } from '../theme/md3Theme';
+import { MD3_COLORS, SOFT_SHADOW } from '../theme/md3Theme';
 import {
   MONTH_NAMES,
   parseLocalDate,
   type Miembro,
 } from '../types/models';
-import { ScreenHeader, ActionButton, EmptyState } from '../components/MD3Components';
+import {
+  ScreenHeader,
+  ActionButton,
+  EmptyState,
+  SpringPressable,
+  SkeletonList,
+} from '../components/MD3Components';
 import { shareBirthdaysPdf } from '../lib/pdfGenerator';
 
-interface BirthdaysScreenProps {
-  onBack: () => void;
-}
-
-export default function BirthdaysScreen({ onBack }: BirthdaysScreenProps) {
+export default function BirthdaysScreen({ onBack }: { onBack: () => void }) {
   const { showToast } = useAuth();
   const now = new Date();
   const currentYear = now.getFullYear();
@@ -69,7 +73,7 @@ export default function BirthdaysScreen({ onBack }: BirthdaysScreenProps) {
     try {
       await shareBirthdaysPdf(selectedMonth, currentYear, monthBirthdays);
     } catch {
-      showToast('Error al generar el PDF de cumpleañeros', 'error');
+      showToast('Error al generar el PDF', 'error');
     } finally {
       setExporting(false);
     }
@@ -88,71 +92,85 @@ export default function BirthdaysScreen({ onBack }: BirthdaysScreenProps) {
 
       <ScrollView
         contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}
         refreshControl={
-          <RefreshControl refreshing={isRefetching || isLoading} onRefresh={() => { refetch(); }} />
+          <RefreshControl
+            refreshing={isRefetching}
+            onRefresh={() => {
+              refetch();
+            }}
+            tintColor="#E11D48"
+          />
         }
       >
-        {/* Selector de Meses grande */}
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{ gap: 8, paddingBottom: 14 }}
+          contentContainerStyle={{ gap: 8, paddingBottom: 16 }}
         >
           {MONTH_NAMES.map((mName, idx) => {
             const active = idx === selectedMonth;
             return (
-              <TouchableRipple
+              <SpringPressable
                 key={mName}
-                borderless
+                haptic
                 onPress={() => setSelectedMonth(idx)}
-                style={[styles.monthTab, active && styles.monthTabActive]}
+                style={[styles.monthTab, SOFT_SHADOW, active && styles.monthTabActive]}
               >
                 <Text style={[styles.monthTabTxt, active && { color: '#FFFFFF' }]}>
                   {mName}
                 </Text>
-              </TouchableRipple>
+              </SpringPressable>
             );
           })}
         </ScrollView>
 
-        <View style={styles.heroSummary}>
+        <LinearGradient
+          colors={['#9F1239', '#E11D48']}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={styles.heroSummary}
+        >
           <View>
             <Text style={styles.heroCount}>{monthBirthdays.length}</Text>
             <Text style={styles.heroLabel}>
-              Celebraciones en {MONTH_NAMES[selectedMonth]}
+              Aniversarios en {MONTH_NAMES[selectedMonth]}
             </Text>
           </View>
           <ActionButton
             label={exporting ? 'Generando...' : 'Compartir PDF'}
             icon="share-variant"
-            variant="secondary"
+            variant="outline"
             compact
             loading={exporting}
             onPress={handleExportPdf}
           />
-        </View>
+        </LinearGradient>
 
-        {monthBirthdays.length === 0 ? (
+        {isLoading ? (
+          <SkeletonList count={4} />
+        ) : monthBirthdays.length === 0 ? (
           <EmptyState
             icon="cake-variant-outline"
             title="Sin cumpleaños registrados"
             subtitle={`No hay hermanos con fecha de nacimiento en ${MONTH_NAMES[selectedMonth]}.`}
           />
         ) : (
-          monthBirthdays.map((item) => {
+          monthBirthdays.map((item, idx) => {
             const isToday =
               selectedMonth === now.getMonth() && item.day === now.getDate();
 
             return (
-              <View
+              <Animated.View
                 key={item.miembro.id}
-                style={[styles.card, isToday && styles.cardToday]}
+                entering={FadeInDown.duration(260).delay(Math.min(idx, 7) * 35)}
+                style={[styles.card, SOFT_SHADOW, isToday && styles.cardToday]}
               >
                 <View style={styles.row}>
                   <View
                     style={[
                       styles.dayBadge,
-                      isToday && { backgroundColor: '#BE123C' },
+                      isToday && { backgroundColor: '#E11D48' },
                     ]}
                   >
                     <Text
@@ -189,7 +207,7 @@ export default function BirthdaysScreen({ onBack }: BirthdaysScreenProps) {
 
                 <View style={{ marginTop: 12 }}>
                   <ActionButton
-                    label="Enviar felicitación por WhatsApp"
+                    label="Felicitar por WhatsApp"
                     icon="whatsapp"
                     variant="whatsapp"
                     compact
@@ -197,7 +215,7 @@ export default function BirthdaysScreen({ onBack }: BirthdaysScreenProps) {
                     onPress={() => sendGreeting(item.miembro.nombre)}
                   />
                 </View>
-              </View>
+              </Animated.View>
             );
           })
         )}
@@ -208,65 +226,61 @@ export default function BirthdaysScreen({ onBack }: BirthdaysScreenProps) {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: MD3_COLORS.background },
-  content: { padding: 16, paddingBottom: 40 },
+  content: { paddingHorizontal: 18, paddingTop: 6, paddingBottom: 40 },
   monthTab: {
-    paddingHorizontal: 18,
-    height: 46,
+    paddingHorizontal: 16,
+    height: 44,
     borderRadius: 14,
     backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: MD3_COLORS.outlineVariant,
     justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: MD3_COLORS.hairline,
   },
   monthTabActive: {
-    backgroundColor: '#BE123C',
-    borderColor: '#BE123C',
+    backgroundColor: '#E11D48',
+    borderColor: '#E11D48',
   },
-  monthTabTxt: { fontSize: 15, fontWeight: '800', color: MD3_COLORS.onSurface },
+  monthTabTxt: { fontSize: 14.5, fontWeight: '800', color: MD3_COLORS.onSurface },
   heroSummary: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 22,
-    borderWidth: 1.2,
-    borderColor: '#FECDD3',
-    padding: 18,
+    borderRadius: 26,
+    padding: 20,
     marginBottom: 16,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
   },
-  heroCount: { fontSize: 28, fontWeight: '900', color: '#BE123C' },
-  heroLabel: { fontSize: 14, fontWeight: '700', color: MD3_COLORS.onSurfaceVariant },
+  heroCount: { fontSize: 32, fontWeight: '900', color: '#FFFFFF' },
+  heroLabel: { fontSize: 13.5, fontWeight: '700', color: '#FFE4E6' },
   card: {
     backgroundColor: '#FFFFFF',
-    borderRadius: 20,
-    borderWidth: 1.2,
-    borderColor: MD3_COLORS.outlineVariant,
+    borderRadius: 24,
+    borderWidth: 1,
+    borderColor: MD3_COLORS.hairline,
     padding: 16,
-    marginBottom: 12,
+    marginBottom: 11,
   },
   cardToday: {
-    borderColor: '#BE123C',
-    borderWidth: 2,
-    backgroundColor: '#FFF1F2',
+    borderColor: '#FDA4AF',
+    borderWidth: 1.5,
   },
   row: { flexDirection: 'row', alignItems: 'center', gap: 14 },
   dayBadge: {
-    width: 60,
-    height: 60,
-    borderRadius: 16,
-    backgroundColor: '#FFE4E6',
+    width: 56,
+    height: 56,
+    borderRadius: 17,
+    backgroundColor: '#FFF1F2',
     alignItems: 'center',
     justifyContent: 'center',
   },
   dayMonthMini: { fontSize: 10, fontWeight: '800', color: '#9F1239' },
-  dayNum: { fontSize: 22, fontWeight: '900', color: '#BE123C' },
+  dayNum: { fontSize: 21, fontWeight: '900', color: '#E11D48' },
   todayTag: {
     fontSize: 11,
     fontWeight: '900',
-    color: '#BE123C',
+    color: '#E11D48',
     letterSpacing: 0.6,
     marginBottom: 2,
   },
   name: { fontSize: 17, fontWeight: '800', color: MD3_COLORS.onSurface },
-  meta: { fontSize: 14, fontWeight: '600', color: MD3_COLORS.onSurfaceVariant, marginTop: 2 },
+  meta: { fontSize: 13.5, fontWeight: '600', color: MD3_COLORS.textMuted, marginTop: 2 },
 });

@@ -4,15 +4,16 @@ import {
   StyleSheet,
   ScrollView,
   RefreshControl,
-  Modal as RNModal,
   Pressable,
 } from 'react-native';
-import { Text, TextInput, TouchableRipple } from 'react-native-paper';
+import { Text } from 'react-native-paper';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import Animated, { FadeInDown, LinearTransition } from 'react-native-reanimated';
+import { LinearGradient } from 'expo-linear-gradient';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import api from '../lib/api';
 import { useAuth } from '../context/AuthContext';
-import { MD3_COLORS } from '../theme/md3Theme';
+import { MD3_COLORS, SOFT_SHADOW } from '../theme/md3Theme';
 import {
   canWriteModule,
   parseLocalDate,
@@ -29,6 +30,11 @@ import {
   DatePickerField,
   ConfirmDialog,
   EmptyState,
+  FluidInput,
+  FluidSegmentedControl,
+  SmoothSheet,
+  SpringPressable,
+  SkeletonList,
 } from '../components/MD3Components';
 
 const OFFICIAL_INGRESO_CATS = [
@@ -48,8 +54,7 @@ export default function FinanceScreen({ onBack }: { onBack?: () => void }) {
   const [tab, setTab] = useState<'ingreso' | 'egreso' | 'talonarios'>('ingreso');
   const [search, setSearch] = useState('');
 
-  // Modal Transacción
-  const [txModalOpen, setTxModalOpen] = useState(false);
+  const [txSheetOpen, setTxSheetOpen] = useState(false);
   const [editingTx, setEditingTx] = useState<FinanzaTransaccion | null>(null);
   const [txTipo, setTxTipo] = useState<'ingreso' | 'egreso'>('ingreso');
   const [txFecha, setTxFecha] = useState(toIsoDateString());
@@ -63,8 +68,7 @@ export default function FinanceScreen({ onBack }: { onBack?: () => void }) {
   const [txRecibidoPor, setTxRecibidoPor] = useState('');
   const [deleteTx, setDeleteTx] = useState<FinanzaTransaccion | null>(null);
 
-  // Modal Talonario (Admin)
-  const [talModalOpen, setTalModalOpen] = useState(false);
+  const [talSheetOpen, setTalSheetOpen] = useState(false);
   const [talNombre, setTalNombre] = useState('');
   const [talInicio, setTalInicio] = useState('1');
   const [talFin, setTalFin] = useState('100');
@@ -121,7 +125,7 @@ export default function FinanceScreen({ onBack }: { onBack?: () => void }) {
     setTxAsistentes('');
     setTxComulgantes('');
     setTxRecibidoPor(user?.nombre_completo || '');
-    setTxModalOpen(true);
+    setTxSheetOpen(true);
   };
 
   const openEditTx = (tx: FinanzaTransaccion) => {
@@ -136,7 +140,7 @@ export default function FinanceScreen({ onBack }: { onBack?: () => void }) {
     setTxAsistentes(tx.asistentes ? String(tx.asistentes) : '');
     setTxComulgantes(tx.comulgantes ? String(tx.comulgantes) : '');
     setTxRecibidoPor(tx.recibido_por || '');
-    setTxModalOpen(true);
+    setTxSheetOpen(true);
   };
 
   const saveTxMutation = useMutation({
@@ -161,9 +165,9 @@ export default function FinanceScreen({ onBack }: { onBack?: () => void }) {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['finanzas'] });
-      setTxModalOpen(false);
+      setTxSheetOpen(false);
       showToast(
-        editingTx ? 'Movimiento actualizado' : 'Comprobante registrado',
+        editingTx ? 'Comprobante actualizado' : 'Comprobante registrado',
         'success'
       );
     },
@@ -195,7 +199,7 @@ export default function FinanceScreen({ onBack }: { onBack?: () => void }) {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['finanzas'] });
-      setTalModalOpen(false);
+      setTalSheetOpen(false);
       setTalNombre('');
       showToast('Talonario creado', 'success');
     },
@@ -265,6 +269,15 @@ export default function FinanceScreen({ onBack }: { onBack?: () => void }) {
     return Array.from(new Set(base));
   }, [txTipo, categoriasDb]);
 
+  const tabOptions = useMemo(() => {
+    const base: Array<{ key: 'ingreso' | 'egreso' | 'talonarios'; label: string }> = [
+      { key: 'ingreso', label: 'Ingresos' },
+      { key: 'egreso', label: 'Egresos' },
+    ];
+    if (isAdmin) base.push({ key: 'talonarios', label: 'Ajustes' });
+    return base;
+  }, [isAdmin]);
+
   return (
     <View style={styles.container}>
       <ScreenHeader
@@ -275,32 +288,42 @@ export default function FinanceScreen({ onBack }: { onBack?: () => void }) {
 
       <ScrollView
         contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}
         refreshControl={
-          <RefreshControl refreshing={isRefetching || isLoading} onRefresh={() => { refetch(); }} />
+          <RefreshControl
+            refreshing={isRefetching}
+            onRefresh={() => {
+              refetch();
+            }}
+            tintColor={MD3_COLORS.secondary}
+          />
         }
       >
-        {/* Tarjeta de Balance Principal */}
-        <View style={styles.balanceCard}>
+        <LinearGradient
+          colors={['#0B1120', '#172554', '#1E3A8A']}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={styles.balanceCard}
+        >
           <Text style={styles.balanceSub}>SALDO ACTUAL EN TESORERÍA</Text>
           <Text style={styles.balanceVal}>{formatLempira(summary.saldo)}</Text>
 
           <View style={styles.monthSplit}>
             <View style={styles.splitBox}>
-              <Text style={styles.splitLbl}>Ingresos (Mes)</Text>
+              <Text style={styles.splitLbl}>Ingresos del Mes</Text>
               <Text style={[styles.splitVal, { color: '#6EE7B7' }]}>
                 +{formatLempira(summary.ingMes)}
               </Text>
             </View>
             <View style={styles.splitBox}>
-              <Text style={styles.splitLbl}>Egresos (Mes)</Text>
+              <Text style={styles.splitLbl}>Egresos del Mes</Text>
               <Text style={[styles.splitVal, { color: '#FDA4AF' }]}>
                 -{formatLempira(summary.egMes)}
               </Text>
             </View>
           </View>
-        </View>
+        </LinearGradient>
 
-        {/* Botones Grandes de Registro Rápido */}
         {canWrite && (
           <View style={styles.quickActionRow}>
             <View style={{ flex: 1 }}>
@@ -324,79 +347,63 @@ export default function FinanceScreen({ onBack }: { onBack?: () => void }) {
           </View>
         )}
 
-        {/* Pestañas Segmentadas */}
-        <View style={styles.segmented}>
-          <TouchableRipple
-            borderless
-            onPress={() => setTab('ingreso')}
-            style={[styles.segBtn, tab === 'ingreso' && styles.segBtnActive]}
-          >
-            <Text style={[styles.segTxt, tab === 'ingreso' && styles.segTxtActive]}>
-              Ingresos
-            </Text>
-          </TouchableRipple>
-          <TouchableRipple
-            borderless
-            onPress={() => setTab('egreso')}
-            style={[styles.segBtn, tab === 'egreso' && styles.segBtnActive]}
-          >
-            <Text style={[styles.segTxt, tab === 'egreso' && styles.segTxtActive]}>
-              Egresos
-            </Text>
-          </TouchableRipple>
-          {isAdmin && (
-            <TouchableRipple
-              borderless
-              onPress={() => setTab('talonarios')}
-              style={[styles.segBtn, tab === 'talonarios' && styles.segBtnActive]}
-            >
-              <Text style={[styles.segTxt, tab === 'talonarios' && styles.segTxtActive]}>
-                Ajustes
-              </Text>
-            </TouchableRipple>
-          )}
+        <View style={{ marginBottom: 14 }}>
+          <FluidSegmentedControl
+            value={tab}
+            onChange={setTab}
+            options={tabOptions}
+          />
         </View>
 
         {tab !== 'talonarios' ? (
           <>
-            <TextInput
-              mode="outlined"
+            <FluidInput
               value={search}
               onChangeText={setSearch}
-              placeholder="Buscar por concepto o N° recibo..."
-              style={styles.search}
-              outlineStyle={{ borderRadius: 16, borderColor: MD3_COLORS.outlineVariant }}
-              left={<TextInput.Icon icon="magnify" />}
-              right={search ? <TextInput.Icon icon="close" onPress={() => setSearch('')} /> : null}
+              placeholder="Buscar concepto o N° recibo..."
+              icon="magnify"
+              rightIcon={search ? 'close-circle' : undefined}
+              onRightPress={() => setSearch('')}
+              compact
             />
 
-            {filteredTx.length === 0 ? (
+            {isLoading ? (
+              <SkeletonList count={4} />
+            ) : filteredTx.length === 0 ? (
               <EmptyState
                 icon="receipt-text-outline"
                 title={`Sin ${tab === 'ingreso' ? 'ingresos' : 'egresos'} registrados`}
                 subtitle="Los comprobantes aparecerán ordenados por fecha aquí."
               />
             ) : (
-              filteredTx.map((tx) => {
+              filteredTx.map((tx, idx) => {
                 const isIngreso = tx.tipo === 'ingreso';
                 return (
-                  <View key={tx.id} style={styles.txCard}>
+                  <Animated.View
+                    key={tx.id}
+                    entering={FadeInDown.duration(260).delay(Math.min(idx, 6) * 32)}
+                    layout={LinearTransition.springify().damping(20)}
+                    style={[styles.txCard, SOFT_SHADOW]}
+                  >
                     <View style={styles.txRow}>
                       <View
                         style={[
                           styles.txIcon,
                           {
-                            backgroundColor: isIngreso ? '#D1FAE5' : '#FFE4E6',
+                            backgroundColor: isIngreso ? '#ECFDF5' : '#FFF1F2',
                           },
                         ]}
                       >
                         <MaterialCommunityIcons
-                          name={isIngreso ? 'arrow-down-bold' : 'arrow-up-bold'}
+                          name={isIngreso ? 'arrow-down-left' : 'arrow-top-right'}
                           size={22}
-                          color={isIngreso ? '#047857' : '#BE123C'}
+                          color={isIngreso ? '#059669' : '#E11D48'}
                         />
                       </View>
-                      <View style={{ flex: 1 }}>
+                      <SpringPressable
+                        onPress={canWrite ? () => openEditTx(tx) : undefined}
+                        style={{ flex: 1 }}
+                      >
                         <Text style={styles.txCategory}>{tx.categoria}</Text>
                         <Text style={styles.txMeta}>
                           {formatShortDate(tx.fecha)}
@@ -410,62 +417,75 @@ export default function FinanceScreen({ onBack }: { onBack?: () => void }) {
                             Asistentes: {tx.asistentes} • Comulgantes: {tx.comulgantes}
                           </Text>
                         ) : null}
-                      </View>
-                      <Text
-                        style={[
-                          styles.txAmount,
-                          { color: isIngreso ? '#047857' : '#BE123C' },
-                        ]}
-                      >
-                        {isIngreso ? '+' : '-'}
-                        {formatLempira(tx.monto)}
-                      </Text>
-                    </View>
+                      </SpringPressable>
 
-                    {canWrite && (
-                      <View style={styles.txActions}>
-                        <ActionButton
-                          label="Editar"
-                          icon="pencil-outline"
-                          variant="tonal"
-                          compact
-                          onPress={() => openEditTx(tx)}
-                        />
-                        <ActionButton
-                          label="Eliminar"
-                          icon="trash-can-outline"
-                          variant="danger"
-                          compact
-                          onPress={() => setDeleteTx(tx)}
-                        />
+                      <View style={{ alignItems: 'flex-end', gap: 8 }}>
+                        <Text
+                          style={[
+                            styles.txAmount,
+                            { color: isIngreso ? '#059669' : '#E11D48' },
+                          ]}
+                        >
+                          {isIngreso ? '+' : '-'}
+                          {formatLempira(tx.monto)}
+                        </Text>
+
+                        {canWrite && (
+                          <View style={{ flexDirection: 'row', gap: 6 }}>
+                            <SpringPressable
+                              haptic
+                              onPress={() => openEditTx(tx)}
+                              style={styles.miniAction}
+                            >
+                              <MaterialCommunityIcons
+                                name="pencil-outline"
+                                size={16}
+                                color="#475569"
+                              />
+                            </SpringPressable>
+                            <SpringPressable
+                              haptic
+                              onPress={() => setDeleteTx(tx)}
+                              style={[styles.miniAction, { backgroundColor: '#FFF1F2' }]}
+                            >
+                              <MaterialCommunityIcons
+                                name="trash-can-outline"
+                                size={16}
+                                color={MD3_COLORS.error}
+                              />
+                            </SpringPressable>
+                          </View>
+                        )}
                       </View>
-                    )}
-                  </View>
+                    </View>
+                  </Animated.View>
                 );
               })
             )}
           </>
         ) : (
-          /* Pestaña de Talonarios y Categorías (Admin) */
           <View>
-            <View style={styles.sectionBox}>
+            <View style={[styles.sectionBox, SOFT_SHADOW]}>
               <View style={styles.sectionHeaderRow}>
-                <Text style={styles.sectionTitle}>Talonarios de Recibos</Text>
+                <Text style={styles.sectionTitle}>Talonarios Oficiales</Text>
                 <ActionButton
                   label="Nuevo"
                   icon="plus"
                   compact
-                  onPress={() => setTalModalOpen(true)}
+                  onPress={() => setTalSheetOpen(true)}
                 />
               </View>
-              {talonarios.map((tal) => (
-                <View key={tal.id} style={styles.talItem}>
+              {talonarios.map((tal, idx) => (
+                <View
+                  key={tal.id}
+                  style={[styles.talItem, idx > 0 && styles.talDivider]}
+                >
                   <View style={{ flex: 1 }}>
                     <Text style={styles.talName}>
                       {tal.nombre} ({tal.tipo.toUpperCase()})
                     </Text>
                     <Text style={styles.talRange}>
-                      Del {tal.rango_inicio} al {tal.rango_fin} • Actual: #{tal.actual}
+                      Rango {tal.rango_inicio}–{tal.rango_fin} • Actual: #{tal.actual}
                     </Text>
                   </View>
                   {tal.activo ? (
@@ -480,40 +500,46 @@ export default function FinanceScreen({ onBack }: { onBack?: () => void }) {
                       onPress={() => activateTalMutation.mutate(tal)}
                     />
                   )}
-                  <TouchableRipple
+                  <SpringPressable
+                    haptic
                     onPress={() => setDeleteTal(tal)}
-                    style={{ padding: 8 }}
+                    style={[styles.miniAction, { backgroundColor: '#FFF1F2' }]}
                   >
                     <MaterialCommunityIcons
                       name="trash-can-outline"
-                      size={22}
+                      size={18}
                       color={MD3_COLORS.error}
                     />
-                  </TouchableRipple>
+                  </SpringPressable>
                 </View>
               ))}
             </View>
 
-            <View style={styles.sectionBox}>
-              <Text style={styles.sectionTitle}>Categorías Financieras</Text>
-              <View style={{ flexDirection: 'row', gap: 8, marginVertical: 10 }}>
-                <TextInput
-                  mode="outlined"
-                  value={newCatName}
-                  onChangeText={setNewCatName}
-                  placeholder="Nueva categoría..."
-                  style={{ flex: 1, backgroundColor: '#F8FAFC' }}
-                  outlineStyle={{ borderRadius: 14 }}
-                />
-                <ActionButton
-                  label="Agregar"
-                  onPress={() => newCatName.trim() && addCatMutation.mutate(newCatName.trim())}
-                />
-              </View>
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+            <View style={[styles.sectionBox, SOFT_SHADOW]}>
+              <Text style={[styles.sectionTitle, { marginBottom: 10 }]}>
+                Categorías Personalizadas
+              </Text>
+              <FluidInput
+                value={newCatName}
+                onChangeText={setNewCatName}
+                placeholder="Nombre de nueva categoría..."
+                icon="tag-plus-outline"
+                compact
+              />
+              <ActionButton
+                label="Agregar Categoría"
+                icon="plus"
+                variant="secondary"
+                compact
+                fullWidth
+                onPress={() => newCatName.trim() && addCatMutation.mutate(newCatName.trim())}
+              />
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 14 }}>
                 {categoriasDb.map((cat) => (
                   <View key={cat.id} style={styles.catTagItem}>
-                    <Text style={{ fontWeight: '700', fontSize: 14 }}>{cat.nombre}</Text>
+                    <Text style={{ fontWeight: '700', fontSize: 13.5, color: MD3_COLORS.onSurface }}>
+                      {cat.nombre}
+                    </Text>
                     <Pressable onPress={() => deleteCatMutation.mutate(cat.id)} hitSlop={8}>
                       <MaterialCommunityIcons
                         name="close-circle"
@@ -529,257 +555,212 @@ export default function FinanceScreen({ onBack }: { onBack?: () => void }) {
         )}
       </ScrollView>
 
-      {/* Modal Crear / Editar Transacción */}
-      <RNModal
-        visible={txModalOpen}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setTxModalOpen(false)}
-      >
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalSheet}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>
-                {editingTx
-                  ? 'Editar Comprobante'
-                  : txTipo === 'ingreso'
-                  ? 'Registrar Ingreso'
-                  : 'Registrar Egreso'}
-              </Text>
-              <Pressable onPress={() => setTxModalOpen(false)} hitSlop={12}>
-                <MaterialCommunityIcons
-                  name="close"
-                  size={26}
-                  color={MD3_COLORS.onSurfaceVariant}
-                />
-              </Pressable>
+      {/* SmoothSheet Transacción */}
+      <SmoothSheet
+        visible={txSheetOpen}
+        onClose={() => setTxSheetOpen(false)}
+        title={
+          editingTx
+            ? 'Editar Comprobante'
+            : txTipo === 'ingreso'
+            ? 'Registrar Ingreso'
+            : 'Registrar Egreso'
+        }
+        subtitle="Movimiento oficial de tesorería"
+        footer={
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <View style={{ flex: 1 }}>
+              <ActionButton
+                label="Cancelar"
+                variant="tonal"
+                onPress={() => setTxSheetOpen(false)}
+                fullWidth
+              />
             </View>
-
-            <ScrollView showsVerticalScrollIndicator={false}>
-              <DatePickerField
-                label="Fecha del Comprobante"
-                value={txFecha}
-                onChange={setTxFecha}
+            <View style={{ flex: 1 }}>
+              <ActionButton
+                label="Guardar"
+                icon="check"
+                loading={saveTxMutation.isPending}
+                onPress={() => {
+                  const m = parseFloat(txMonto);
+                  if (!m || m <= 0) {
+                    showToast('Ingresa un monto válido mayor a cero', 'error');
+                    return;
+                  }
+                  saveTxMutation.mutate();
+                }}
+                fullWidth
               />
-
-              <Text style={styles.label}>Monto en Lempiras (L.)</Text>
-              <TextInput
-                mode="outlined"
-                value={txMonto}
-                onChangeText={setTxMonto}
-                keyboardType="decimal-pad"
-                placeholder="0.00"
-                style={styles.input}
-                outlineStyle={{ borderRadius: 16 }}
-              />
-
-              <Text style={styles.label}>N° de Recibo / Talonario</Text>
-              <TextInput
-                mode="outlined"
-                value={txRecibo}
-                onChangeText={setTxRecibo}
-                keyboardType="number-pad"
-                placeholder="Ej. 104"
-                style={styles.input}
-                outlineStyle={{ borderRadius: 16 }}
-              />
-
-              <Text style={styles.label}>Categoría</Text>
-              <View style={styles.catChipsWrap}>
-                {categoryChoices.map((c) => {
-                  const active = txCategoria === c && !txCustomCat;
-                  return (
-                    <TouchableRipple
-                      key={c}
-                      borderless
-                      onPress={() => {
-                        setTxCategoria(c);
-                        setTxCustomCat('');
-                      }}
-                      style={[styles.catChoice, active && styles.catChoiceActive]}
-                    >
-                      <Text style={[styles.catChoiceTxt, active && { color: '#FFFFFF' }]}>
-                        {c}
-                      </Text>
-                    </TouchableRipple>
-                  );
-                })}
-              </View>
-
-              <TextInput
-                mode="outlined"
-                value={txCustomCat}
-                onChangeText={setTxCustomCat}
-                placeholder="O escribe otra categoría..."
-                style={styles.input}
-                outlineStyle={{ borderRadius: 16 }}
-              />
-
-              {txTipo === 'ingreso' && (
-                <View style={{ flexDirection: 'row', gap: 10 }}>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.label}>Asistentes</Text>
-                    <TextInput
-                      mode="outlined"
-                      value={txAsistentes}
-                      onChangeText={setTxAsistentes}
-                      keyboardType="number-pad"
-                      placeholder="0"
-                      style={styles.input}
-                      outlineStyle={{ borderRadius: 16 }}
-                    />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.label}>Comulgantes</Text>
-                    <TextInput
-                      mode="outlined"
-                      value={txComulgantes}
-                      onChangeText={setTxComulgantes}
-                      keyboardType="number-pad"
-                      placeholder="0"
-                      style={styles.input}
-                      outlineStyle={{ borderRadius: 16 }}
-                    />
-                  </View>
-                </View>
-              )}
-
-              <Text style={styles.label}>Descripción o Detalle (Opcional)</Text>
-              <TextInput
-                mode="outlined"
-                value={txDescripcion}
-                onChangeText={setTxDescripcion}
-                placeholder="Detalle del comprobante..."
-                style={styles.input}
-                outlineStyle={{ borderRadius: 16 }}
-              />
-
-              <Text style={styles.label}>Recibido / Autorizado por</Text>
-              <TextInput
-                mode="outlined"
-                value={txRecibidoPor}
-                onChangeText={setTxRecibidoPor}
-                style={styles.input}
-                outlineStyle={{ borderRadius: 16 }}
-              />
-            </ScrollView>
-
-            <View style={styles.modalFooter}>
-              <View style={{ flex: 1 }}>
-                <ActionButton
-                  label="Cancelar"
-                  variant="tonal"
-                  onPress={() => setTxModalOpen(false)}
-                  fullWidth
-                />
-              </View>
-              <View style={{ flex: 1 }}>
-                <ActionButton
-                  label="Guardar"
-                  icon="check"
-                  loading={saveTxMutation.isPending}
-                  onPress={() => {
-                    const m = parseFloat(txMonto);
-                    if (!m || m <= 0) {
-                      showToast('Ingresa un monto mayor a cero', 'error');
-                      return;
-                    }
-                    saveTxMutation.mutate();
-                  }}
-                  fullWidth
-                />
-              </View>
             </View>
           </View>
-        </View>
-      </RNModal>
-
-      {/* Modal Nuevo Talonario */}
-      <RNModal
-        visible={talModalOpen}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setTalModalOpen(false)}
+        }
       >
-        <View style={[styles.modalBackdrop, { justifyContent: 'center', padding: 18 }]}>
-          <View style={[styles.modalSheet, { borderRadius: 26 }]}>
-            <Text style={[styles.modalTitle, { marginBottom: 14 }]}>Nuevo Talonario</Text>
+        <DatePickerField
+          label="Fecha del Comprobante"
+          value={txFecha}
+          onChange={setTxFecha}
+        />
 
-            <Text style={styles.label}>Nombre del Talonario</Text>
-            <TextInput
-              mode="outlined"
-              value={talNombre}
-              onChangeText={setTalNombre}
-              placeholder="Ej. Talonario Ingresos #2"
-              style={styles.input}
-              outlineStyle={{ borderRadius: 16 }}
+        <View style={{ flexDirection: 'row', gap: 10 }}>
+          <View style={{ flex: 1.2 }}>
+            <FluidInput
+              label="Monto (L.)"
+              value={txMonto}
+              onChangeText={setTxMonto}
+              keyboardType="decimal-pad"
+              placeholder="0.00"
+              icon="cash"
             />
-
-            <View style={{ flexDirection: 'row', gap: 10, marginBottom: 14 }}>
-              {(['ingreso', 'egreso'] as const).map((tp) => (
-                <TouchableRipple
-                  key={tp}
-                  borderless
-                  onPress={() => setTalTipo(tp)}
-                  style={[
-                    styles.catChoice,
-                    { flex: 1, alignItems: 'center' },
-                    talTipo === tp && styles.catChoiceActive,
-                  ]}
-                >
-                  <Text style={[styles.catChoiceTxt, talTipo === tp && { color: '#FFFFFF' }]}>
-                    {tp === 'ingreso' ? 'Ingresos' : 'Egresos'}
-                  </Text>
-                </TouchableRipple>
-              ))}
-            </View>
-
-            <View style={{ flexDirection: 'row', gap: 10 }}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.label}>Desde N°</Text>
-                <TextInput
-                  mode="outlined"
-                  value={talInicio}
-                  onChangeText={setTalInicio}
-                  keyboardType="number-pad"
-                  style={styles.input}
-                  outlineStyle={{ borderRadius: 16 }}
-                />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.label}>Hasta N°</Text>
-                <TextInput
-                  mode="outlined"
-                  value={talFin}
-                  onChangeText={setTalFin}
-                  keyboardType="number-pad"
-                  style={styles.input}
-                  outlineStyle={{ borderRadius: 16 }}
-                />
-              </View>
-            </View>
-
-            <View style={styles.modalFooter}>
-              <View style={{ flex: 1 }}>
-                <ActionButton
-                  label="Cancelar"
-                  variant="tonal"
-                  onPress={() => setTalModalOpen(false)}
-                  fullWidth
-                />
-              </View>
-              <View style={{ flex: 1 }}>
-                <ActionButton
-                  label="Crear"
-                  loading={createTalMutation.isPending}
-                  onPress={() => talNombre.trim() && createTalMutation.mutate()}
-                  fullWidth
-                />
-              </View>
-            </View>
+          </View>
+          <View style={{ flex: 1 }}>
+            <FluidInput
+              label="N° Recibo"
+              value={txRecibo}
+              onChangeText={setTxRecibo}
+              keyboardType="number-pad"
+              placeholder="Ej. 104"
+              icon="receipt-text-outline"
+            />
           </View>
         </View>
-      </RNModal>
+
+        <Text style={styles.label}>Categoría</Text>
+        <View style={styles.catChipsWrap}>
+          {categoryChoices.map((c) => {
+            const active = txCategoria === c && !txCustomCat;
+            return (
+              <SpringPressable
+                key={c}
+                haptic
+                onPress={() => {
+                  setTxCategoria(c);
+                  setTxCustomCat('');
+                }}
+                style={[styles.catChoice, active && styles.catChoiceActive]}
+              >
+                <Text style={[styles.catChoiceTxt, active && { color: '#FFFFFF' }]}>
+                  {c}
+                </Text>
+              </SpringPressable>
+            );
+          })}
+        </View>
+
+        <FluidInput
+          value={txCustomCat}
+          onChangeText={setTxCustomCat}
+          placeholder="O escribe otra categoría..."
+          icon="tag-outline"
+        />
+
+        {txTipo === 'ingreso' && (
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <View style={{ flex: 1 }}>
+              <FluidInput
+                label="Asistentes"
+                value={txAsistentes}
+                onChangeText={setTxAsistentes}
+                keyboardType="number-pad"
+                placeholder="0"
+                icon="account-group-outline"
+              />
+            </View>
+            <View style={{ flex: 1 }}>
+              <FluidInput
+                label="Comulgantes"
+                value={txComulgantes}
+                onChangeText={setTxComulgantes}
+                keyboardType="number-pad"
+                placeholder="0"
+                icon="cup-water"
+              />
+            </View>
+          </View>
+        )}
+
+        <FluidInput
+          label="Descripción o Detalle (Opcional)"
+          value={txDescripcion}
+          onChangeText={setTxDescripcion}
+          placeholder="Detalle del comprobante..."
+          icon="text-short"
+        />
+
+        <FluidInput
+          label="Recibido / Autorizado por"
+          value={txRecibidoPor}
+          onChangeText={setTxRecibidoPor}
+          icon="account-check-outline"
+        />
+      </SmoothSheet>
+
+      {/* SmoothSheet Talonario */}
+      <SmoothSheet
+        visible={talSheetOpen}
+        onClose={() => setTalSheetOpen(false)}
+        title="Nuevo Talonario"
+        subtitle="Numeración oficial de recibos"
+        footer={
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <View style={{ flex: 1 }}>
+              <ActionButton
+                label="Cancelar"
+                variant="tonal"
+                onPress={() => setTalSheetOpen(false)}
+                fullWidth
+              />
+            </View>
+            <View style={{ flex: 1 }}>
+              <ActionButton
+                label="Crear"
+                icon="check"
+                loading={createTalMutation.isPending}
+                onPress={() => talNombre.trim() && createTalMutation.mutate()}
+                fullWidth
+              />
+            </View>
+          </View>
+        }
+      >
+        <FluidInput
+          label="Nombre del Talonario"
+          value={talNombre}
+          onChangeText={setTalNombre}
+          placeholder="Ej. Talonario Ingresos #2"
+          icon="notebook-outline"
+        />
+
+        <View style={{ marginBottom: 14 }}>
+          <FluidSegmentedControl
+            value={talTipo}
+            onChange={setTalTipo}
+            options={[
+              { key: 'ingreso', label: 'Ingresos' },
+              { key: 'egreso', label: 'Egresos' },
+            ]}
+          />
+        </View>
+
+        <View style={{ flexDirection: 'row', gap: 10 }}>
+          <View style={{ flex: 1 }}>
+            <FluidInput
+              label="Desde N°"
+              value={talInicio}
+              onChangeText={setTalInicio}
+              keyboardType="number-pad"
+            />
+          </View>
+          <View style={{ flex: 1 }}>
+            <FluidInput
+              label="Hasta N°"
+              value={talFin}
+              onChangeText={setTalFin}
+              keyboardType="number-pad"
+            />
+          </View>
+        </View>
+      </SmoothSheet>
 
       <ConfirmDialog
         visible={Boolean(deleteTx)}
@@ -794,7 +775,7 @@ export default function FinanceScreen({ onBack }: { onBack?: () => void }) {
       <ConfirmDialog
         visible={Boolean(deleteTal)}
         title="Eliminar talonario"
-        message={`¿Seguro que deseas eliminar "${deleteTal?.nombre}"?`}
+        message={`¿Deseas eliminar "${deleteTal?.nombre}"?`}
         confirmLabel="Eliminar"
         danger
         onCancel={() => setDeleteTal(null)}
@@ -806,86 +787,66 @@ export default function FinanceScreen({ onBack }: { onBack?: () => void }) {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: MD3_COLORS.background },
-  content: { padding: 16, paddingBottom: 40 },
+  content: { paddingHorizontal: 18, paddingTop: 6, paddingBottom: 40 },
   balanceCard: {
-    backgroundColor: MD3_COLORS.primary,
-    borderRadius: 24,
-    padding: 20,
+    borderRadius: 28,
+    padding: 22,
     marginBottom: 14,
   },
-  balanceSub: { color: '#94A3B8', fontSize: 12, fontWeight: '800', letterSpacing: 0.8 },
-  balanceVal: { color: '#FFFFFF', fontSize: 30, fontWeight: '900', marginTop: 4 },
+  balanceSub: { color: '#93C5FD', fontSize: 11.5, fontWeight: '800', letterSpacing: 1 },
+  balanceVal: { color: '#FFFFFF', fontSize: 32, fontWeight: '900', marginTop: 4, letterSpacing: -0.6 },
   monthSplit: { flexDirection: 'row', gap: 10, marginTop: 16 },
   splitBox: {
     flex: 1,
     backgroundColor: 'rgba(255,255,255,0.09)',
-    borderRadius: 14,
+    borderRadius: 16,
     padding: 12,
   },
-  splitLbl: { color: '#CBD5E1', fontSize: 12, fontWeight: '700' },
-  splitVal: { fontSize: 16, fontWeight: '900', marginTop: 3 },
+  splitLbl: { color: '#CBD5E1', fontSize: 11.5, fontWeight: '600' },
+  splitVal: { fontSize: 15, fontWeight: '800', marginTop: 3 },
   quickActionRow: { flexDirection: 'row', gap: 10, marginBottom: 14 },
-  segmented: {
-    flexDirection: 'row',
-    backgroundColor: '#E2E8F0',
-    borderRadius: 16,
-    padding: 4,
-    marginBottom: 14,
-  },
-  segBtn: {
-    flex: 1,
-    minHeight: 44,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  segBtnActive: { backgroundColor: '#FFFFFF', elevation: 1 },
-  segTxt: { fontSize: 14, fontWeight: '700', color: MD3_COLORS.onSurfaceVariant },
-  segTxtActive: { fontWeight: '800', color: MD3_COLORS.onSurface },
-  search: { backgroundColor: '#FFFFFF', marginBottom: 14, fontSize: 16 },
   txCard: {
     backgroundColor: '#FFFFFF',
-    borderRadius: 20,
-    borderWidth: 1.2,
-    borderColor: MD3_COLORS.outlineVariant,
+    borderRadius: 24,
+    borderWidth: 1,
+    borderColor: MD3_COLORS.hairline,
     padding: 16,
-    marginBottom: 10,
+    marginBottom: 11,
   },
   txRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
   txIcon: {
     width: 46,
     height: 46,
-    borderRadius: 14,
+    borderRadius: 15,
     alignItems: 'center',
     justifyContent: 'center',
   },
   txCategory: { fontSize: 16, fontWeight: '800', color: MD3_COLORS.onSurface },
-  txMeta: { fontSize: 13, fontWeight: '700', color: MD3_COLORS.onSurfaceVariant, marginTop: 2 },
-  txDesc: { fontSize: 14, color: MD3_COLORS.textMuted, marginTop: 3 },
+  txMeta: { fontSize: 12.5, fontWeight: '700', color: MD3_COLORS.textMuted, marginTop: 2 },
+  txDesc: { fontSize: 13.5, color: MD3_COLORS.onSurfaceVariant, marginTop: 3 },
   txStats: { fontSize: 12, fontWeight: '700', color: MD3_COLORS.secondary, marginTop: 4 },
-  txAmount: { fontSize: 17, fontWeight: '900' },
-  txActions: {
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
-    gap: 8,
-    marginTop: 12,
-    paddingTop: 10,
-    borderTopWidth: 1,
-    borderTopColor: '#F1F5F9',
+  txAmount: { fontSize: 16.5, fontWeight: '900' },
+  miniAction: {
+    width: 32,
+    height: 32,
+    borderRadius: 10,
+    backgroundColor: '#F1F5F9',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   sectionBox: {
     backgroundColor: '#FFFFFF',
-    borderRadius: 20,
-    borderWidth: 1.2,
-    borderColor: MD3_COLORS.outlineVariant,
-    padding: 16,
+    borderRadius: 24,
+    borderWidth: 1,
+    borderColor: MD3_COLORS.hairline,
+    padding: 18,
     marginBottom: 14,
   },
   sectionHeaderRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 12,
+    marginBottom: 10,
   },
   sectionTitle: { fontSize: 17, fontWeight: '900', color: MD3_COLORS.onSurface },
   talItem: {
@@ -893,59 +854,38 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
     paddingVertical: 12,
+  },
+  talDivider: {
     borderTopWidth: 1,
-    borderTopColor: '#F1F5F9',
+    borderTopColor: 'rgba(15,23,42,0.045)',
   },
   talName: { fontSize: 15, fontWeight: '800', color: MD3_COLORS.onSurface },
-  talRange: { fontSize: 13, color: MD3_COLORS.onSurfaceVariant, marginTop: 2 },
+  talRange: { fontSize: 12.5, color: MD3_COLORS.textMuted, marginTop: 2 },
   activeBadge: {
-    backgroundColor: '#D1FAE5',
+    backgroundColor: '#ECFDF5',
     paddingHorizontal: 10,
     paddingVertical: 5,
-    borderRadius: 8,
+    borderRadius: 9,
   },
-  activeBadgeTxt: { fontSize: 11, fontWeight: '900', color: '#065F46' },
+  activeBadgeTxt: { fontSize: 11, fontWeight: '900', color: '#059669' },
   catTagItem: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: '#F1F5F9',
+    backgroundColor: '#F4F6FA',
     paddingHorizontal: 12,
     paddingVertical: 8,
-    borderRadius: 10,
-  },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(15,23,42,0.55)',
-    justifyContent: 'flex-end',
-  },
-  modalSheet: {
-    backgroundColor: '#FFFFFF',
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
-    padding: 22,
-    maxHeight: '92%',
-  },
-  modalHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 14,
-  },
-  modalTitle: { fontSize: 20, fontWeight: '900', color: MD3_COLORS.onSurface },
-  label: { fontSize: 14, fontWeight: '800', color: MD3_COLORS.onSurface, marginBottom: 6 },
-  input: { backgroundColor: '#F8FAFC', fontSize: 16, marginBottom: 14 },
-  catChipsWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 10 },
-  catChoice: {
-    paddingHorizontal: 12,
-    height: 42,
     borderRadius: 12,
-    borderWidth: 1,
-    borderColor: MD3_COLORS.outlineVariant,
-    backgroundColor: '#F8FAFC',
+  },
+  label: { fontSize: 13.5, fontWeight: '800', color: '#334155', marginBottom: 8, marginLeft: 2 },
+  catChipsWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12 },
+  catChoice: {
+    paddingHorizontal: 13,
+    height: 40,
+    borderRadius: 13,
+    backgroundColor: '#F4F6FA',
     justifyContent: 'center',
   },
-  catChoiceActive: { backgroundColor: MD3_COLORS.primary, borderColor: MD3_COLORS.primary },
-  catChoiceTxt: { fontSize: 14, fontWeight: '700', color: MD3_COLORS.onSurface },
-  modalFooter: { flexDirection: 'row', gap: 10, marginTop: 8 },
+  catChoiceActive: { backgroundColor: MD3_COLORS.primary },
+  catChoiceTxt: { fontSize: 13.5, fontWeight: '700', color: MD3_COLORS.onSurface },
 });

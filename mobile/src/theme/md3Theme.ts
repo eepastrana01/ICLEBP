@@ -1,39 +1,91 @@
 import { MD3LightTheme, configureFonts } from 'react-native-paper';
+import { Platform } from 'react-native';
 
 export const MD3_COLORS = {
-  primary: '#0F172A',          // Slate 900 institucional de máximo contraste
+  // Institucional profundo y refinado
+  primary: '#0F172A',
+  primarySoft: '#1E293B',
   onPrimary: '#FFFFFF',
-  primaryContainer: '#E2E8F0', // Indicador tonal suave MD3
+  primaryContainer: '#E8EEF7',
   onPrimaryContainer: '#0F172A',
 
-  secondary: '#1E3A8A',        // Azul Luterano
+  // Acento Real / Índigo Luterano
+  secondary: '#1D4ED8',
+  secondaryDeep: '#1E3A8A',
   onSecondary: '#FFFFFF',
-  secondaryContainer: '#DBEAFE',
+  secondaryContainer: '#EFF6FF',
   onSecondaryContainer: '#1E3A8A',
 
-  tertiary: '#047857',         // Esmeralda Pastoral
+  // Esmeralda Sedoso
+  tertiary: '#059669',
   onTertiary: '#FFFFFF',
-  tertiaryContainer: '#D1FAE5',
-  onTertiaryContainer: '#064E3B',
+  tertiaryContainer: '#ECFDF5',
+  onTertiaryContainer: '#065F46',
 
-  error: '#BE123C',
+  // Coral / Carmesí Suave
+  error: '#E11D48',
   onError: '#FFFFFF',
-  errorContainer: '#FFE4E6',
-  onErrorContainer: '#881337',
+  errorContainer: '#FFF1F2',
+  onErrorContainer: '#9F1239',
 
-  warning: '#B45309',
-  warningContainer: '#FEF3C7',
-  onWarningContainer: '#78350F',
+  // Ámbar Cálido
+  warning: '#D97706',
+  warningContainer: '#FFFBEB',
+  onWarningContainer: '#92400E',
 
-  background: '#F4F6F8',
+  // Superficies orgánicas de contraste suave (cero bordes duros)
+  background: '#F3F5F9',
   onBackground: '#0F172A',
   surface: '#FFFFFF',
+  surfaceElevated: '#FFFFFF',
   onSurface: '#0F172A',
-  surfaceVariant: '#F1F5F9',
+  surfaceVariant: '#EEF2F7',
+  inputFill: '#F4F6FA',
   onSurfaceVariant: '#475569',
   outline: '#94A3B8',
-  outlineVariant: '#CBD5E1',
+  outlineVariant: 'rgba(15, 23, 42, 0.06)',
+  hairline: 'rgba(15, 23, 42, 0.055)',
   textMuted: '#64748B',
+};
+
+export const SOFT_SHADOW = Platform.select({
+  ios: {
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.05,
+    shadowRadius: 16,
+  },
+  android: {
+    elevation: 2,
+    shadowColor: '#0F172A',
+  },
+  default: {},
+});
+
+export const FLOATING_SHADOW = Platform.select({
+  ios: {
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 12 },
+    shadowOpacity: 0.12,
+    shadowRadius: 24,
+  },
+  android: {
+    elevation: 8,
+    shadowColor: '#0F172A',
+  },
+  default: {},
+});
+
+export const SPRING_SNAPPY = {
+  damping: 19,
+  stiffness: 340,
+  mass: 0.55,
+};
+
+export const SPRING_SILKY = {
+  damping: 23,
+  stiffness: 230,
+  mass: 0.75,
 };
 
 export const CATEGORY_META: Record<
@@ -43,41 +95,41 @@ export const CATEGORY_META: Record<
   culto: {
     label: 'Culto',
     icon: 'church',
-    dot: '#1E3A8A',
+    dot: '#2563EB',
     bg: '#EFF6FF',
-    text: '#1E3A8A',
+    text: '#1E40AF',
   },
   reunion: {
     label: 'Reunión',
-    icon: 'account-group',
-    dot: '#4338CA',
+    icon: 'account-group-outline',
+    dot: '#4F46E5',
     bg: '#EEF2FF',
     text: '#3730A3',
   },
   celebracion: {
     label: 'Celebración',
     icon: 'party-popper',
-    dot: '#BE185D',
-    bg: '#FDF2F8',
-    text: '#9D174D',
+    dot: '#E11D48',
+    bg: '#FFF1F2',
+    text: '#9F1239',
   },
   recaudacion: {
     label: 'Recaudación',
-    icon: 'ticket-percent',
-    dot: '#047857',
+    icon: 'ticket-percent-outline',
+    dot: '#059669',
     bg: '#ECFDF5',
     text: '#065F46',
   },
   mantenimiento: {
     label: 'Mantenimiento',
-    icon: 'wrench',
-    dot: '#B45309',
+    icon: 'wrench-outline',
+    dot: '#D97706',
     bg: '#FFFBEB',
     text: '#92400E',
   },
   otro: {
     label: 'General',
-    icon: 'tag-outline',
+    icon: 'bookmark-outline',
     dot: '#475569',
     bg: '#F1F5F9',
     text: '#334155',
@@ -86,7 +138,7 @@ export const CATEGORY_META: Record<
 
 export const appMD3Theme = {
   ...MD3LightTheme,
-  roundness: 4,
+  roundness: 5,
   colors: {
     ...MD3LightTheme.colors,
     primary: MD3_COLORS.primary,
@@ -112,7 +164,7 @@ export const appMD3Theme = {
     surfaceVariant: MD3_COLORS.surfaceVariant,
     onSurfaceVariant: MD3_COLORS.onSurfaceVariant,
     outline: MD3_COLORS.outline,
-    outlineVariant: MD3_COLORS.outlineVariant,
+    outlineVariant: '#E2E8F0',
     elevation: {
       level0: 'transparent',
       level1: '#FFFFFF',
