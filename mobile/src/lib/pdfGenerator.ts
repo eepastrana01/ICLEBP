@@ -20,6 +20,7 @@ import {
   type EventoEspecial,
   type EventoParticipante,
   type Miembro,
+  type FinanzaTransaccion,
 } from '../types/models';
 
 function escapeHtml(text?: string | null): string {
@@ -642,4 +643,176 @@ export async function shareBirthdaysPdf(
 </html>`;
 
   await printAndShareHtml(html, `Cumpleañeros ${MONTH_NAMES[month]} ${year}`);
+}
+
+// ============================================================================
+// 5. INFORME OFICIAL DE TESORERÍA Y FINANZAS (INGRESOS, EGRESOS Y BALANCE)
+// ============================================================================
+export async function shareFinanceReportPdf(params: {
+  periodLabel: string;
+  saldoGlobal: number;
+  ingresosPeriodo: number;
+  egresosPeriodo: number;
+  asistentesPeriodo: number;
+  comulgantesPeriodo: number;
+  categorySummary: Array<{ name: string; amount: number; pct: number }>;
+  transacciones: FinanzaTransaccion[];
+}): Promise<void> {
+  const {
+    periodLabel,
+    saldoGlobal,
+    ingresosPeriodo,
+    egresosPeriodo,
+    asistentesPeriodo,
+    comulgantesPeriodo,
+    categorySummary,
+    transacciones,
+  } = params;
+
+  const balanceNeto = ingresosPeriodo - egresosPeriodo;
+
+  const catRows = categorySummary
+    .slice(0, 8)
+    .map(
+      (c) => `
+      <tr>
+        <td style="font-weight:700;">${escapeHtml(c.name)}</td>
+        <td style="text-align:center;">${c.pct}%</td>
+        <td style="text-align:right;font-weight:800;">${formatLempira(c.amount)}</td>
+      </tr>`
+    )
+    .join('');
+
+  const txRows = transacciones
+    .slice(0, 120)
+    .map((tx) => {
+      const d = parseLocalDate(tx.fecha);
+      const fechaTxt = `${String(d.getDate()).padStart(2, '0')}/${String(
+        d.getMonth() + 1
+      ).padStart(2, '0')}/${d.getFullYear()}`;
+      const isIng = tx.tipo === 'ingreso';
+      const rec = tx.recibo_no
+        ? /^\d+$/.test(String(tx.recibo_no).trim())
+          ? `N° ${String(tx.recibo_no).trim().padStart(6, '0')}`
+          : escapeHtml(tx.recibo_no)
+        : '—';
+
+      return `
+      <tr>
+        <td>${fechaTxt}</td>
+        <td style="font-family:monospace;font-weight:700;">${rec}</td>
+        <td>
+          <div style="font-weight:700;">${escapeHtml(tx.categoria)}</div>
+          ${
+            tx.descripcion
+              ? `<div style="font-size:7.5pt;color:#64748B;">${escapeHtml(tx.descripcion)}</div>`
+              : ''
+          }
+        </td>
+        <td style="text-align:center;">
+          <span style="padding:2px 6px;border-radius:5px;font-size:7.5pt;font-weight:800;background:${
+            isIng ? '#DCFCE7' : '#FFE4E6'
+          };color:${isIng ? '#166534' : '#9F1239'};">
+            ${isIng ? 'INGRESO' : 'EGRESO'}
+          </span>
+        </td>
+        <td style="text-align:right;font-weight:800;color:${
+          isIng ? '#15803D' : '#BE123C'
+        };">
+          ${isIng ? '+' : '-'}${formatLempira(tx.monto)}
+        </td>
+      </tr>`;
+    })
+    .join('');
+
+  const html = `<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <style>
+    @page { size: letter portrait; margin: 13mm; }
+    body { font-family: Helvetica, Arial, sans-serif; color: #0F172A; font-size: 9.5pt; }
+    .header { display:flex; justify-content:space-between; align-items:center; border-bottom:2px solid #0F172A; padding-bottom:12px; margin-bottom:14px; }
+    .brand { display:flex; align-items:center; gap:12px; }
+    .brand img { width:54px; height:54px; object-fit:contain; }
+    .kpis { display:grid; grid-template-columns: repeat(4, 1fr); gap:8px; margin-bottom:14px; }
+    .kpi { border:1px solid #E2E8F0; border-radius:10px; padding:9px 11px; background:#F8FAFC; }
+    .kpi-lbl { font-size:7.5pt; font-weight:800; color:#64748B; text-transform:uppercase; }
+    .kpi-val { font-size:12pt; font-weight:900; margin-top:3px; }
+    .section-title { font-size:9.5pt; font-weight:900; text-transform:uppercase; color:#334155; letter-spacing:0.5px; margin:12px 0 6px 0; }
+    table { width:100%; border-collapse:collapse; margin-bottom:12px; }
+    th { background:#0F172A; color:#FFFFFF; text-align:left; padding:6px 8px; font-size:8pt; text-transform:uppercase; }
+    td { padding:6px 8px; border-bottom:1px solid #E2E8F0; font-size:8.5pt; vertical-align:middle; }
+    tr:nth-child(even) td { background:#FAFCFF; }
+    .sigs { display:grid; grid-template-columns: repeat(2, 1fr); gap:36px; margin-top:28px; text-align:center; }
+    .sig-line { border-top:1.2px solid #334155; padding-top:5px; font-size:8.5pt; font-weight:700; color:#334155; }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div class="brand">
+      <img src="${LOGO_ICLEB_HD_BASE64}" />
+      <div>
+        <div style="font-size:8pt;font-weight:800;color:#64748B;text-transform:uppercase;">Iglesia Cristiana Luterana El Buen Pastor • ICLEBP</div>
+        <div style="font-size:15pt;font-weight:900;">Informe Oficial de Tesorería</div>
+        <div style="font-size:9pt;color:#1D4ED8;font-weight:700;">Período: ${escapeHtml(periodLabel)}</div>
+      </div>
+    </div>
+    <div style="text-align:right;font-size:8pt;color:#64748B;">
+      <div>Emitido: ${new Date().toLocaleDateString('es-HN')}</div>
+      <div style="margin-top:2px;font-weight:700;">Asist.: ${asistentesPeriodo} • Comulg.: ${comulgantesPeriodo}</div>
+    </div>
+  </div>
+
+  <div class="kpis">
+    <div class="kpi">
+      <div class="kpi-lbl">Saldo Global Caja</div>
+      <div class="kpi-val" style="color:#0F172A;">${formatLempira(saldoGlobal)}</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-lbl">Ingresos Período</div>
+      <div class="kpi-val" style="color:#15803D;">+${formatLempira(ingresosPeriodo)}</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-lbl">Egresos Período</div>
+      <div class="kpi-val" style="color:#BE123C;">-${formatLempira(egresosPeriodo)}</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-lbl">${balanceNeto >= 0 ? 'Superávit Neto' : 'Déficit Neto'}</div>
+      <div class="kpi-val" style="color:${balanceNeto >= 0 ? '#15803D' : '#BE123C'};">${formatLempira(balanceNeto)}</div>
+    </div>
+  </div>
+
+  ${
+    catRows
+      ? `<div class="section-title">Resumen por Concepto / Categoría</div>
+         <table>
+           <thead><tr><th>Categoría</th><th style="text-align:center;width:80px;">%</th><th style="text-align:right;width:130px;">Subtotal</th></tr></thead>
+           <tbody>${catRows}</tbody>
+         </table>`
+      : ''
+  }
+
+  <div class="section-title">Libro Detallado de Comprobantes (${transacciones.length})</div>
+  <table>
+    <thead>
+      <tr>
+        <th style="width:72px;">Fecha</th>
+        <th style="width:90px;">Recibo</th>
+        <th>Concepto y Detalle</th>
+        <th style="width:72px;text-align:center;">Tipo</th>
+        <th style="width:105px;text-align:right;">Monto</th>
+      </tr>
+    </thead>
+    <tbody>${txRows || '<tr><td colspan="5" style="text-align:center;padding:14px;">Sin movimientos en este período</td></tr>'}</tbody>
+  </table>
+
+  <div class="sigs">
+    <div class="sig-line">Tesorería Congregacional ICLEBP</div>
+    <div class="sig-line">Fiscalía / Dirección Pastoral</div>
+  </div>
+</body>
+</html>`;
+
+  await printAndShareHtml(html, `Informe Financiero - ${periodLabel}`);
 }
