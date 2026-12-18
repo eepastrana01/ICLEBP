@@ -33,7 +33,7 @@ export default function AppInfoScreen({ onBack }: { onBack: () => void }) {
             />
           </View>
           <Text style={styles.title}>Planner Pastoral</Text>
-          <Text style={styles.versionBadge}>v2.6 Fluid Edition • Material Design 3</Text>
+          <Text style={styles.versionBadge}>v2.7 Fluid Turbo • Material Design 3</Text>
           <Text style={styles.subtitle}>
             Iglesia Cristiana Luterana El Buen Pastor{'\n'}Colonia Unión, San Pedro Sula, Cortés
           </Text>

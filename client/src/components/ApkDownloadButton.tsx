@@ -194,7 +194,7 @@ export function ApkDownloadButton({ variant = 'sidebar' }: ApkDownloadButtonProp
                       Planner Pastoral para Android
                     </h3>
                     <p className="text-xs font-medium text-slate-500">
-                      Versión 2.6 • Fluid Material Design 3
+                      Versión 2.7 • Fluid Turbo Material Design 3
                     </p>
                   </div>
                 </div>

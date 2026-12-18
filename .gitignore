@@ -20,6 +20,7 @@ mobile/ios/
 # Production builds
 dist/
 client/dist/
+Abrir-Android-PC.bat
 
 # Debug and Logs
 npm-debug.log*

@@ -8,7 +8,6 @@ import {
 } from 'react-native';
 import { Text, Switch } from 'react-native-paper';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import Animated, { FadeInDown, LinearTransition } from 'react-native-reanimated';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import api from '../lib/api';
@@ -199,8 +198,25 @@ export default function EventsScreen({ onBack }: { onBack?: () => void }) {
 
   const togglePagoMutation = useMutation({
     mutationFn: (id: number) => api.patch(`/eventos/participantes/${id}/toggle-pago`),
-    onSuccess: () => {
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    onMutate: async (id: number) => {
+      Haptics.selectionAsync().catch(() => {});
+      const qKey = ['eventos', activeId, 'participantes'];
+      await queryClient.cancelQueries({ queryKey: qKey });
+      const prev = queryClient.getQueryData<EventoParticipante[]>(qKey);
+      if (prev) {
+        queryClient.setQueryData<EventoParticipante[]>(
+          qKey,
+          prev.map((p) => (p.id === id ? { ...p, pagado: !p.pagado } : p))
+        );
+      }
+      return { prev };
+    },
+    onError: (_e, _id, ctx) => {
+      if (ctx?.prev) {
+        queryClient.setQueryData(['eventos', activeId, 'participantes'], ctx.prev);
+      }
+    },
+    onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ['eventos'] });
       queryClient.invalidateQueries({
         queryKey: ['eventos', activeId, 'participantes'],
@@ -210,8 +226,25 @@ export default function EventsScreen({ onBack }: { onBack?: () => void }) {
 
   const toggleEntregaMutation = useMutation({
     mutationFn: (id: number) => api.patch(`/eventos/participantes/${id}/toggle-entrega`),
-    onSuccess: () => {
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    onMutate: async (id: number) => {
+      Haptics.selectionAsync().catch(() => {});
+      const qKey = ['eventos', activeId, 'participantes'];
+      await queryClient.cancelQueries({ queryKey: qKey });
+      const prev = queryClient.getQueryData<EventoParticipante[]>(qKey);
+      if (prev) {
+        queryClient.setQueryData<EventoParticipante[]>(
+          qKey,
+          prev.map((p) => (p.id === id ? { ...p, entregado: !p.entregado } : p))
+        );
+      }
+      return { prev };
+    },
+    onError: (_e, _id, ctx) => {
+      if (ctx?.prev) {
+        queryClient.setQueryData(['eventos', activeId, 'participantes'], ctx.prev);
+      }
+    },
+    onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ['eventos'] });
       queryClient.invalidateQueries({
         queryKey: ['eventos', activeId, 'participantes'],
@@ -529,11 +562,9 @@ export default function EventsScreen({ onBack }: { onBack?: () => void }) {
                     subtitle="Anota personas y sus números de boleto con el botón superior."
                   />
                 ) : (
-                  filteredPart.map((p, idx) => (
-                    <Animated.View
+                  filteredPart.map((p) => (
+                    <View
                       key={p.id}
-                      entering={FadeInDown.duration(260).delay(Math.min(idx, 6) * 32)}
-                      layout={LinearTransition.springify().damping(20)}
                       style={[styles.partCard, SOFT_SHADOW]}
                     >
                       <View style={styles.partTop}>
@@ -638,7 +669,7 @@ export default function EventsScreen({ onBack }: { onBack?: () => void }) {
                           )}
                         </View>
                       )}
-                    </Animated.View>
+                    </View>
                   ))
                 )}
               </>

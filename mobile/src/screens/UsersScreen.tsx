@@ -8,7 +8,6 @@ import {
 } from 'react-native';
 import { Text, Switch } from 'react-native-paper';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import Animated, { FadeInDown } from 'react-native-reanimated';
 import api from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { MD3_COLORS, SOFT_SHADOW } from '../theme/md3Theme';
@@ -269,10 +268,9 @@ export default function UsersScreen({ onBack }: { onBack: () => void }) {
             subtitle="No encontramos cuentas con ese criterio."
           />
         ) : (
-          filtered.map((u, idx) => (
-            <Animated.View
+          filtered.map((u) => (
+            <View
               key={u.id}
-              entering={FadeInDown.duration(260).delay(Math.min(idx, 6) * 35)}
               style={[styles.card, SOFT_SHADOW, !u.activo && { opacity: 0.65 }]}
             >
               <View style={styles.topRow}>
@@ -317,7 +315,7 @@ export default function UsersScreen({ onBack }: { onBack: () => void }) {
                   onPress={() => setDeleteTarget(u)}
                 />
               </View>
-            </Animated.View>
+            </View>
           ))
         )}
       </ScrollView>

@@ -8,7 +8,6 @@ import {
 } from 'react-native';
 import { Text } from 'react-native-paper';
 import { useQuery } from '@tanstack/react-query';
-import Animated, { FadeInDown } from 'react-native-reanimated';
 import { LinearGradient } from 'expo-linear-gradient';
 import api from '../lib/api';
 import { useAuth } from '../context/AuthContext';
@@ -156,14 +155,13 @@ export default function BirthdaysScreen({ onBack }: { onBack: () => void }) {
             subtitle={`No hay hermanos con fecha de nacimiento en ${MONTH_NAMES[selectedMonth]}.`}
           />
         ) : (
-          monthBirthdays.map((item, idx) => {
+          monthBirthdays.map((item) => {
             const isToday =
               selectedMonth === now.getMonth() && item.day === now.getDate();
 
             return (
-              <Animated.View
+              <View
                 key={item.miembro.id}
-                entering={FadeInDown.duration(260).delay(Math.min(idx, 7) * 35)}
                 style={[styles.card, SOFT_SHADOW, isToday && styles.cardToday]}
               >
                 <View style={styles.row}>
@@ -215,7 +213,7 @@ export default function BirthdaysScreen({ onBack }: { onBack: () => void }) {
                     onPress={() => sendGreeting(item.miembro.nombre)}
                   />
                 </View>
-              </Animated.View>
+              </View>
             );
           })
         )}

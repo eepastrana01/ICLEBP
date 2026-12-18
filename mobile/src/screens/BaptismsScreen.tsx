@@ -5,10 +5,10 @@ import {
   FlatList,
   RefreshControl,
   ScrollView,
+  Platform,
 } from 'react-native';
 import { Text, Switch } from 'react-native-paper';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import Animated, { FadeInDown } from 'react-native-reanimated';
 import api from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { MD3_COLORS, SOFT_SHADOW } from '../theme/md3Theme';
@@ -223,6 +223,11 @@ export default function BaptismsScreen({ onBack }: { onBack: () => void }) {
         data={isLoading ? [] : filtered}
         keyExtractor={(item) => String(item.id)}
         showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        removeClippedSubviews={Platform.OS === 'android'}
+        initialNumToRender={8}
+        maxToRenderPerBatch={8}
+        windowSize={7}
         contentContainerStyle={styles.content}
         refreshControl={
           <RefreshControl
@@ -269,11 +274,8 @@ export default function BaptismsScreen({ onBack }: { onBack: () => void }) {
             />
           ) : undefined
         }
-        renderItem={({ item: b, index }) => (
-          <Animated.View
-            entering={FadeInDown.duration(260).delay(Math.min(index, 6) * 35)}
-            style={[styles.card, SOFT_SHADOW]}
-          >
+        renderItem={({ item: b }) => (
+          <View style={[styles.card, SOFT_SHADOW]}>
             <View style={styles.cardTop}>
               <View style={styles.regPill}>
                 <Text style={styles.regPillText}>Registro #{b.numero_registro}</Text>
@@ -327,7 +329,7 @@ export default function BaptismsScreen({ onBack }: { onBack: () => void }) {
                 </>
               )}
             </View>
-          </Animated.View>
+          </View>
         )}
       />
 

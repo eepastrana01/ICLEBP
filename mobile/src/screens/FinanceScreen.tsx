@@ -8,7 +8,6 @@ import {
 } from 'react-native';
 import { Text } from 'react-native-paper';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import Animated, { FadeInDown, LinearTransition } from 'react-native-reanimated';
 import { LinearGradient } from 'expo-linear-gradient';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import api from '../lib/api';
@@ -376,13 +375,11 @@ export default function FinanceScreen({ onBack }: { onBack?: () => void }) {
                 subtitle="Los comprobantes aparecerán ordenados por fecha aquí."
               />
             ) : (
-              filteredTx.map((tx, idx) => {
+              filteredTx.map((tx) => {
                 const isIngreso = tx.tipo === 'ingreso';
                 return (
-                  <Animated.View
+                  <View
                     key={tx.id}
-                    entering={FadeInDown.duration(260).delay(Math.min(idx, 6) * 32)}
-                    layout={LinearTransition.springify().damping(20)}
                     style={[styles.txCard, SOFT_SHADOW]}
                   >
                     <View style={styles.txRow}>
@@ -458,7 +455,7 @@ export default function FinanceScreen({ onBack }: { onBack?: () => void }) {
                         )}
                       </View>
                     </View>
-                  </Animated.View>
+                  </View>
                 );
               })
             )}

@@ -9,7 +9,6 @@ import {
 } from 'react-native';
 import { Text } from 'react-native-paper';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import Animated, { FadeInDown, LinearTransition } from 'react-native-reanimated';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as Haptics from 'expo-haptics';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
@@ -39,7 +38,7 @@ interface HomeScreenProps {
 export default function HomeScreen({ onNavigate }: HomeScreenProps) {
   const queryClient = useQueryClient();
   const { user } = useAuth();
-  const now = new Date();
+  const now = useMemo(() => new Date(), []);
   const currMonth = now.getMonth();
   const currYear = now.getFullYear();
   const todayDay = now.getDate();
@@ -102,8 +101,22 @@ export default function HomeScreen({ onNavigate }: HomeScreenProps) {
   const toggleActMutation = useMutation({
     mutationFn: ({ id, completado }: { id: number; completado: boolean }) =>
       api.put(`/actividades/${id}`, { completado }),
-    onSuccess: () => {
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+    onMutate: async ({ id, completado }) => {
+      Haptics.selectionAsync().catch(() => {});
+      await queryClient.cancelQueries({ queryKey: ['actividades'] });
+      const prev = queryClient.getQueryData<Actividad[]>(['actividades']);
+      if (prev) {
+        queryClient.setQueryData<Actividad[]>(
+          ['actividades'],
+          prev.map((a) => (a.id === id ? { ...a, completado } : a))
+        );
+      }
+      return { prev };
+    },
+    onError: (_e, _v, ctx) => {
+      if (ctx?.prev) queryClient.setQueryData(['actividades'], ctx.prev);
+    },
+    onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ['actividades'] });
     },
   });
@@ -247,7 +260,7 @@ export default function HomeScreen({ onNavigate }: HomeScreenProps) {
       }
     >
       {/* Top Bar Compacta y Elegante */}
-      <Animated.View entering={FadeInDown.duration(260)} style={styles.topRow}>
+      <View style={styles.topRow}>
         <View style={styles.topBrandLeft}>
           <View style={[styles.miniLogoBox, SOFT_SHADOW]}>
             <Image
@@ -273,10 +286,10 @@ export default function HomeScreen({ onNavigate }: HomeScreenProps) {
             {(user?.username || 'US').substring(0, 2).toUpperCase()}
           </Text>
         </SpringPressable>
-      </Animated.View>
+      </View>
 
       {/* Atmospheric Luxury Hero Card */}
-      <Animated.View entering={FadeInDown.duration(320).delay(50)}>
+      <View>
         <LinearGradient
           colors={['#0B1120', '#172554', '#1E3A8A']}
           start={{ x: 0, y: 0 }}
@@ -341,14 +354,11 @@ export default function HomeScreen({ onNavigate }: HomeScreenProps) {
             </View>
           )}
         </LinearGradient>
-      </Animated.View>
+      </View>
 
       {/* Quick Actions Sculpted Dock */}
       {quickDock.length > 0 && (
-        <Animated.View
-          entering={FadeInDown.duration(320).delay(100)}
-          style={styles.quickDockRow}
-        >
+        <View style={styles.quickDockRow}>
           {quickDock.map((q) => (
             <SpringPressable
               key={q.id}
@@ -367,14 +377,11 @@ export default function HomeScreen({ onNavigate }: HomeScreenProps) {
               </Text>
             </SpringPressable>
           ))}
-        </Animated.View>
+        </View>
       )}
 
       {/* Bento Summary Pills (Miembros / Rifas Activas / Bautismos) */}
-      <Animated.View
-        entering={FadeInDown.duration(320).delay(140)}
-        style={styles.bentoRow}
-      >
+      <View style={styles.bentoRow}>
         {canSeeMiembros && (
           <SpringPressable
             haptic
@@ -416,14 +423,11 @@ export default function HomeScreen({ onNavigate }: HomeScreenProps) {
             <Text style={styles.bentoTitle}>Fe de Bautismo</Text>
           </SpringPressable>
         )}
-      </Animated.View>
+      </View>
 
       {/* Próximas Actividades (Interactivas en sitio) */}
       {canSeeAgenda && (
-        <Animated.View
-          entering={FadeInDown.duration(320).delay(180)}
-          style={[styles.sectionPanel, SOFT_SHADOW]}
-        >
+        <View style={[styles.sectionPanel, SOFT_SHADOW]}>
           <View style={styles.panelHeader}>
             <View>
               <Text style={styles.panelTitle}>Próximas Actividades</Text>
@@ -449,9 +453,8 @@ export default function HomeScreen({ onNavigate }: HomeScreenProps) {
             proximasActividades.map((act, idx) => {
               const d = parseLocalDate(act.fecha);
               return (
-                <Animated.View
+                <View
                   key={act.id}
-                  layout={LinearTransition.springify().damping(20)}
                   style={[styles.actRow, idx > 0 && styles.rowBorder]}
                 >
                   <View style={styles.dateSquircle}>
@@ -490,19 +493,16 @@ export default function HomeScreen({ onNavigate }: HomeScreenProps) {
                       />
                     </SpringPressable>
                   )}
-                </Animated.View>
+                </View>
               );
             })
           )}
-        </Animated.View>
+        </View>
       )}
 
       {/* Celebraciones de Cumpleaños del Mes */}
       {canSeeMiembros && cumpleanerosProximos.length > 0 && (
-        <Animated.View
-          entering={FadeInDown.duration(320).delay(220)}
-          style={[styles.sectionPanel, SOFT_SHADOW]}
-        >
+        <View style={[styles.sectionPanel, SOFT_SHADOW]}>
           <View style={styles.panelHeader}>
             <View>
               <Text style={styles.panelTitle}>Cumpleaños Cercanos</Text>
@@ -561,7 +561,7 @@ export default function HomeScreen({ onNavigate }: HomeScreenProps) {
               </View>
             );
           })}
-        </Animated.View>
+        </View>
       )}
     </ScrollView>
   );

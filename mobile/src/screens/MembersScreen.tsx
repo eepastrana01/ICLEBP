@@ -4,10 +4,10 @@ import {
   StyleSheet,
   FlatList,
   RefreshControl,
+  Platform,
 } from 'react-native';
 import { Text, Switch } from 'react-native-paper';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import Animated, { FadeInDown } from 'react-native-reanimated';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import api from '../lib/api';
 import { useAuth } from '../context/AuthContext';
@@ -142,6 +142,11 @@ export default function MembersScreen({ onNavigate }: MembersScreenProps) {
         data={isLoading ? [] : filtered}
         keyExtractor={(item) => String(item.id)}
         showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        removeClippedSubviews={Platform.OS === 'android'}
+        initialNumToRender={10}
+        maxToRenderPerBatch={10}
+        windowSize={7}
         contentContainerStyle={styles.content}
         refreshControl={
           <RefreshControl
@@ -233,7 +238,7 @@ export default function MembersScreen({ onNavigate }: MembersScreenProps) {
             />
           ) : undefined
         }
-        renderItem={({ item: m, index }) => {
+        renderItem={({ item: m }) => {
           const initials = m.nombre
             .split(' ')
             .slice(0, 2)
@@ -242,9 +247,7 @@ export default function MembersScreen({ onNavigate }: MembersScreenProps) {
             .toUpperCase();
 
           return (
-            <Animated.View
-              entering={FadeInDown.duration(260).delay(Math.min(index, 6) * 35)}
-            >
+            <View>
               <SpringPressable
                 onPress={canWrite ? () => openEdit(m) : undefined}
                 scaleDown={0.984}
@@ -254,7 +257,7 @@ export default function MembersScreen({ onNavigate }: MembersScreenProps) {
                   <View style={styles.avatar}>
                     <Text style={styles.avatarText}>{initials || 'MB'}</Text>
                   </View>
-                  <View style={{ flex: 1 }}>
+                  <View style={{ flex: 1, minWidth: 0 }}>
                     <Text style={styles.memberName}>{m.nombre}</Text>
                     <Text style={styles.memberMeta}>
                       {formatReadableDate(m.fecha_nacimiento)}
@@ -307,7 +310,7 @@ export default function MembersScreen({ onNavigate }: MembersScreenProps) {
                   )}
                 </View>
               </SpringPressable>
-            </Animated.View>
+            </View>
           );
         }}
       />

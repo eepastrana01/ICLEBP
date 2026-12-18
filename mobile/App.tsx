@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useCallback } from 'react';
 import {
   View,
   StyleSheet,
@@ -7,6 +7,7 @@ import {
   Platform,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import {
   NavigationContainer,
@@ -27,22 +28,22 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import Animated, {
   useSharedValue,
   useAnimatedStyle,
-  withSpring,
-  FadeIn,
+  withTiming,
+  Easing,
 } from 'react-native-reanimated';
 import * as Haptics from 'expo-haptics';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 
+import api from './src/lib/api';
 import {
   appMD3Theme,
   MD3_COLORS,
   FLOATING_SHADOW,
   SOFT_SHADOW,
-  SPRING_SNAPPY,
 } from './src/theme/md3Theme';
 import { AuthProvider, useAuth } from './src/context/AuthContext';
 import { canAccessModule, type AppModuleId } from './src/types/models';
-import { ScreenHeader, SpringPressable } from './src/components/MD3Components';
+import { ScreenHeader } from './src/components/MD3Components';
 
 import LoginScreen from './src/screens/LoginScreen';
 import HomeScreen from './src/screens/HomeScreen';
@@ -58,11 +59,23 @@ import UsersScreen from './src/screens/UsersScreen';
 import ProfileScreen from './src/screens/ProfileScreen';
 import AppInfoScreen from './src/screens/AppInfoScreen';
 
+const QUERY_CACHE_STORAGE_KEY = '@iclebp_fast_cache_v27';
+const PERSISTED_KEYS = new Set([
+  'actividades',
+  'miembros',
+  'finanzas',
+  'eventos',
+  'bautismos',
+  'equipo',
+]);
+
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      staleTime: 1000 * 45,
+      staleTime: 1000 * 60 * 3, // 3 minutes instant memory freshness
+      gcTime: 1000 * 60 * 60 * 24, // 24 hours retention
       retry: 1,
+      refetchOnWindowFocus: false,
     },
   },
 });
@@ -81,8 +94,8 @@ const navTheme = {
   },
 };
 
-// ==================== SPRING TAB ITEM ====================
-function FluidTabButton({
+// ==================== FAST TAB ITEM ====================
+const FluidTabButton = React.memo(function FluidTabButton({
   label,
   iconActive,
   iconInactive,
@@ -95,23 +108,22 @@ function FluidTabButton({
   isFocused: boolean;
   onPress: () => void;
 }) {
-  const scale = useSharedValue(isFocused ? 1.05 : 1);
-  const pillScale = useSharedValue(isFocused ? 1 : 0.6);
-  const pillOpacity = useSharedValue(isFocused ? 1 : 0);
+  const progress = useSharedValue(isFocused ? 1 : 0);
 
   useEffect(() => {
-    scale.value = withSpring(isFocused ? 1.06 : 1, SPRING_SNAPPY);
-    pillScale.value = withSpring(isFocused ? 1 : 0.7, SPRING_SNAPPY);
-    pillOpacity.value = withSpring(isFocused ? 1 : 0, SPRING_SNAPPY);
-  }, [isFocused, scale, pillScale, pillOpacity]);
+    progress.value = withTiming(isFocused ? 1 : 0, {
+      duration: 160,
+      easing: Easing.out(Easing.cubic),
+    });
+  }, [isFocused, progress]);
 
   const iconWrapStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: scale.value }],
+    transform: [{ scale: 1 + progress.value * 0.05 }],
   }));
 
   const pillBgStyle = useAnimatedStyle(() => ({
-    opacity: pillOpacity.value,
-    transform: [{ scaleX: pillScale.value }, { scaleY: pillScale.value }],
+    opacity: progress.value,
+    transform: [{ scale: 0.78 + progress.value * 0.22 }],
   }));
 
   return (
@@ -129,7 +141,7 @@ function FluidTabButton({
         <Animated.View style={iconWrapStyle}>
           <MaterialCommunityIcons
             name={(isFocused ? iconActive : iconInactive) as any}
-            size={24}
+            size={23}
             color={isFocused ? '#FFFFFF' : '#64748B'}
           />
         </Animated.View>
@@ -139,35 +151,36 @@ function FluidTabButton({
       </Text>
     </Pressable>
   );
-}
+});
+
+const TAB_META_MAP: Record<
+  string,
+  { label: string; active: string; inactive: string }
+> = {
+  HoyTab: {
+    label: 'Hoy',
+    active: 'home-variant',
+    inactive: 'home-variant-outline',
+  },
+  AgendaTab: {
+    label: 'Agenda',
+    active: 'calendar-check',
+    inactive: 'calendar-check-outline',
+  },
+  IglesiaTab: {
+    label: 'Iglesia',
+    active: 'account-group',
+    inactive: 'account-group-outline',
+  },
+  GestionTab: {
+    label: 'Gestión',
+    active: 'view-grid',
+    inactive: 'view-grid-outline',
+  },
+};
 
 function CustomFluidTabBar({ state, navigation }: BottomTabBarProps) {
   const insets = useSafeAreaInsets();
-  const metaMap: Record<
-    string,
-    { label: string; active: string; inactive: string }
-  > = {
-    HoyTab: {
-      label: 'Hoy',
-      active: 'home-variant',
-      inactive: 'home-variant-outline',
-    },
-    AgendaTab: {
-      label: 'Agenda',
-      active: 'calendar-check',
-      inactive: 'calendar-check-outline',
-    },
-    IglesiaTab: {
-      label: 'Iglesia',
-      active: 'account-group',
-      inactive: 'account-group-outline',
-    },
-    GestionTab: {
-      label: 'Gestión',
-      active: 'view-grid',
-      inactive: 'view-grid-outline',
-    },
-  };
 
   return (
     <View
@@ -179,7 +192,7 @@ function CustomFluidTabBar({ state, navigation }: BottomTabBarProps) {
       <View style={[styles.floatingDock, FLOATING_SHADOW]}>
         {state.routes.map((route, index) => {
           const isFocused = state.index === index;
-          const meta = metaMap[route.name] || metaMap.HoyTab;
+          const meta = TAB_META_MAP[route.name] || TAB_META_MAP.HoyTab;
 
           return (
             <FluidTabButton
@@ -206,106 +219,140 @@ function CustomFluidTabBar({ state, navigation }: BottomTabBarProps) {
   );
 }
 
+// ==================== STABLE TAB SCREEN WRAPPERS ====================
+function useModuleNavigator(navigation: any) {
+  return useCallback(
+    (mod: AppModuleId) => {
+      if (mod === 'inicio') navigation.navigate('HoyTab');
+      else if (mod === 'agenda') navigation.navigate('AgendaTab');
+      else if (mod === 'miembros') navigation.navigate('IglesiaTab');
+      else navigation.navigate(mod);
+    },
+    [navigation]
+  );
+}
+
+function HoyTabScreen({ navigation }: { navigation: any }) {
+  const handleNav = useModuleNavigator(navigation);
+  return (
+    <SafeAreaView style={styles.screenSafe} edges={['top']}>
+      <HomeScreen onNavigate={handleNav} />
+    </SafeAreaView>
+  );
+}
+
+function AgendaTabScreen({ navigation }: { navigation: any }) {
+  const handleNav = useModuleNavigator(navigation);
+  return (
+    <SafeAreaView style={styles.screenSafe} edges={['top']}>
+      <AgendaScreen onNavigate={handleNav} />
+    </SafeAreaView>
+  );
+}
+
+function IglesiaTabScreen({ navigation }: { navigation: any }) {
+  const handleNav = useModuleNavigator(navigation);
+  return (
+    <SafeAreaView style={styles.screenSafe} edges={['top']}>
+      <MembersScreen onNavigate={handleNav} />
+    </SafeAreaView>
+  );
+}
+
 // ==================== MANAGEMENT HUB SCREEN (TAB 4) ====================
+const HUB_GROUPS = [
+  {
+    section: 'Administración y Finanzas',
+    items: [
+      {
+        id: 'finanzas' as AppModuleId,
+        title: 'Tesorería y Finanzas',
+        desc: 'Ingresos, egresos, balance y talonarios',
+        icon: 'wallet-outline',
+        color: '#059669',
+        bg: '#ECFDF5',
+      },
+      {
+        id: 'eventos' as AppModuleId,
+        title: 'Rifas y Actividades',
+        desc: 'Control de boletos, pagos y entregas',
+        icon: 'ticket-confirmation-outline',
+        color: '#D97706',
+        bg: '#FFFBEB',
+      },
+    ],
+  },
+  {
+    section: 'Ministerio y Documentos Oficiales',
+    items: [
+      {
+        id: 'cartelera' as AppModuleId,
+        title: 'Cartelera Mensual PDF',
+        desc: 'Boletín visual listo para compartir o imprimir',
+        icon: 'bulletin-board',
+        color: '#1D4ED8',
+        bg: '#EFF6FF',
+      },
+      {
+        id: 'bautismos' as AppModuleId,
+        title: 'Fe de Bautismo',
+        desc: 'Actas sacramentales y certificados PDF',
+        icon: 'script-text-outline',
+        color: '#0284C7',
+        bg: '#F0F9FF',
+      },
+      {
+        id: 'cumpleaneros' as AppModuleId,
+        title: 'Cumpleañeros del Mes',
+        desc: 'Felicitaciones por WhatsApp y directorio',
+        icon: 'cake-variant-outline',
+        color: '#E11D48',
+        bg: '#FFF1F2',
+      },
+      {
+        id: 'equipo' as AppModuleId,
+        title: 'Equipo Pastoral',
+        desc: 'Liderazgo, directiva y ministerios',
+        icon: 'shield-account-outline',
+        color: '#7C3AED',
+        bg: '#F5F3FF',
+      },
+    ],
+  },
+  {
+    section: 'Sistema y Cuenta Personal',
+    items: [
+      {
+        id: 'usuarios' as AppModuleId,
+        title: 'Usuarios y Permisos',
+        desc: 'Gestión de accesos por rol ministerial',
+        icon: 'account-key-outline',
+        color: '#BE123C',
+        bg: '#FFF1F2',
+      },
+      {
+        id: 'perfil' as AppModuleId,
+        title: 'Mi Perfil y Seguridad',
+        desc: 'Datos de contacto, contraseña y sesión',
+        icon: 'account-circle-outline',
+        color: '#0F172A',
+        bg: '#F1F5F9',
+      },
+      {
+        id: 'info' as AppModuleId,
+        title: 'Acerca de la App',
+        desc: 'Versión 2.7 Fluid Turbo y soporte',
+        icon: 'information-outline',
+        color: '#475569',
+        bg: '#F8FAFC',
+      },
+    ],
+  },
+];
+
 function GestionHubScreen({ navigation }: { navigation: any }) {
   const { user } = useAuth();
-
-  const navigateModule = (mod: AppModuleId) => {
-    if (mod === 'inicio') navigation.navigate('HoyTab');
-    else if (mod === 'agenda') navigation.navigate('AgendaTab');
-    else if (mod === 'miembros') navigation.navigate('IglesiaTab');
-    else navigation.navigate(mod);
-  };
-
-  const groups = [
-    {
-      section: 'Administración y Finanzas',
-      items: [
-        {
-          id: 'finanzas' as AppModuleId,
-          title: 'Tesorería y Finanzas',
-          desc: 'Ingresos, egresos, balance y talonarios',
-          icon: 'wallet-outline',
-          color: '#059669',
-          bg: '#ECFDF5',
-        },
-        {
-          id: 'eventos' as AppModuleId,
-          title: 'Rifas y Actividades',
-          desc: 'Control de boletos, pagos y entregas',
-          icon: 'ticket-confirmation-outline',
-          color: '#D97706',
-          bg: '#FFFBEB',
-        },
-      ],
-    },
-    {
-      section: 'Ministerio y Documentos Oficiales',
-      items: [
-        {
-          id: 'cartelera' as AppModuleId,
-          title: 'Cartelera Mensual PDF',
-          desc: 'Boletín visual listo para compartir o imprimir',
-          icon: 'bulletin-board',
-          color: '#1D4ED8',
-          bg: '#EFF6FF',
-        },
-        {
-          id: 'bautismos' as AppModuleId,
-          title: 'Fe de Bautismo',
-          desc: 'Actas sacramentales y certificados PDF',
-          icon: 'script-text-outline',
-          color: '#0284C7',
-          bg: '#F0F9FF',
-        },
-        {
-          id: 'cumpleaneros' as AppModuleId,
-          title: 'Cumpleañeros del Mes',
-          desc: 'Felicitaciones por WhatsApp y directorio',
-          icon: 'cake-variant-outline',
-          color: '#E11D48',
-          bg: '#FFF1F2',
-        },
-        {
-          id: 'equipo' as AppModuleId,
-          title: 'Equipo Pastoral',
-          desc: 'Liderazgo, directiva y ministerios',
-          icon: 'shield-account-outline',
-          color: '#7C3AED',
-          bg: '#F5F3FF',
-        },
-      ],
-    },
-    {
-      section: 'Sistema y Cuenta Personal',
-      items: [
-        {
-          id: 'usuarios' as AppModuleId,
-          title: 'Usuarios y Permisos',
-          desc: 'Gestión de accesos por rol ministerial',
-          icon: 'account-key-outline',
-          color: '#BE123C',
-          bg: '#FFF1F2',
-        },
-        {
-          id: 'perfil' as AppModuleId,
-          title: 'Mi Perfil y Seguridad',
-          desc: 'Datos de contacto, contraseña y sesión',
-          icon: 'account-circle-outline',
-          color: '#0F172A',
-          bg: '#F1F5F9',
-        },
-        {
-          id: 'info' as AppModuleId,
-          title: 'Acerca de la App',
-          desc: 'Versión 2.6 Fluid Edition y soporte',
-          icon: 'information-outline',
-          color: '#475569',
-          bg: '#F8FAFC',
-        },
-      ],
-    },
-  ];
+  const navigateModule = useModuleNavigator(navigation);
 
   return (
     <SafeAreaView style={styles.screenSafe} edges={['top']}>
@@ -317,46 +364,49 @@ function GestionHubScreen({ navigation }: { navigation: any }) {
         contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 120 }}
         showsVerticalScrollIndicator={false}
       >
-        {groups.map((grp) => {
+        {HUB_GROUPS.map((grp) => {
           const visible = grp.items.filter((i) => canAccessModule(user, i.id));
           if (visible.length === 0) return null;
           return (
-            <View key={grp.section} style={{ marginBottom: 22 }}>
+            <View key={grp.section} style={{ marginBottom: 20 }}>
               <Text style={styles.hubSectionLabel}>{grp.section}</Text>
               <View style={[styles.hubGroupCard, SOFT_SHADOW]}>
                 {visible.map((it, idx) => (
-                  <SpringPressable
+                  <Pressable
                     key={it.id}
-                    haptic
-                    scaleDown={0.98}
-                    onPress={() => navigateModule(it.id)}
+                    onPress={() => {
+                      Haptics.selectionAsync().catch(() => {});
+                      navigateModule(it.id);
+                    }}
+                    style={({ pressed }) => [
+                      styles.hubRow,
+                      idx > 0 && styles.hubRowDivider,
+                      pressed && { backgroundColor: '#F8FAFC' },
+                    ]}
                   >
-                    <View
-                      style={[
-                        styles.hubRow,
-                        idx > 0 && styles.hubRowDivider,
-                      ]}
-                    >
-                      <View style={[styles.hubIcon, { backgroundColor: it.bg }]}>
-                        <MaterialCommunityIcons
-                          name={it.icon as any}
-                          size={24}
-                          color={it.color}
-                        />
-                      </View>
-                      <View style={{ flex: 1 }}>
-                        <Text style={styles.hubTitle}>{it.title}</Text>
-                        <Text style={styles.hubDesc}>{it.desc}</Text>
-                      </View>
-                      <View style={styles.chevronCircle}>
-                        <MaterialCommunityIcons
-                          name="chevron-right"
-                          size={20}
-                          color="#64748B"
-                        />
-                      </View>
+                    <View style={[styles.hubIcon, { backgroundColor: it.bg }]}>
+                      <MaterialCommunityIcons
+                        name={it.icon as any}
+                        size={24}
+                        color={it.color}
+                      />
                     </View>
-                  </SpringPressable>
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Text style={styles.hubTitle} numberOfLines={1}>
+                        {it.title}
+                      </Text>
+                      <Text style={styles.hubDesc} numberOfLines={1}>
+                        {it.desc}
+                      </Text>
+                    </View>
+                    <View style={styles.chevronCircle}>
+                      <MaterialCommunityIcons
+                        name="chevron-right"
+                        size={20}
+                        color="#64748B"
+                      />
+                    </View>
+                  </Pressable>
                 ))}
               </View>
             </View>
@@ -367,70 +417,211 @@ function GestionHubScreen({ navigation }: { navigation: any }) {
   );
 }
 
-// ==================== PERSISTENT MAIN TABS ====================
-function MainTabsScreen({ navigation }: { navigation: any }) {
+// ==================== STABLE STACK SCREEN WRAPPERS ====================
+function CarteleraStackScreen({ navigation }: { navigation: any }) {
+  return (
+    <SafeAreaView style={styles.screenSafe} edges={['top', 'bottom']}>
+      <CarteleraScreen onBack={() => navigation.goBack()} />
+    </SafeAreaView>
+  );
+}
+
+function BirthdaysStackScreen({ navigation }: { navigation: any }) {
+  return (
+    <SafeAreaView style={styles.screenSafe} edges={['top', 'bottom']}>
+      <BirthdaysScreen onBack={() => navigation.goBack()} />
+    </SafeAreaView>
+  );
+}
+
+function BaptismsStackScreen({ navigation }: { navigation: any }) {
+  return (
+    <SafeAreaView style={styles.screenSafe} edges={['top', 'bottom']}>
+      <BaptismsScreen onBack={() => navigation.goBack()} />
+    </SafeAreaView>
+  );
+}
+
+function TeamStackScreen({ navigation }: { navigation: any }) {
+  return (
+    <SafeAreaView style={styles.screenSafe} edges={['top', 'bottom']}>
+      <TeamScreen onBack={() => navigation.goBack()} />
+    </SafeAreaView>
+  );
+}
+
+function FinanceStackScreen({ navigation }: { navigation: any }) {
+  return (
+    <SafeAreaView style={styles.screenSafe} edges={['top', 'bottom']}>
+      <FinanceScreen onBack={() => navigation.goBack()} />
+    </SafeAreaView>
+  );
+}
+
+function EventsStackScreen({ navigation }: { navigation: any }) {
+  return (
+    <SafeAreaView style={styles.screenSafe} edges={['top', 'bottom']}>
+      <EventsScreen onBack={() => navigation.goBack()} />
+    </SafeAreaView>
+  );
+}
+
+function UsersStackScreen({ navigation }: { navigation: any }) {
+  return (
+    <SafeAreaView style={styles.screenSafe} edges={['top', 'bottom']}>
+      <UsersScreen onBack={() => navigation.goBack()} />
+    </SafeAreaView>
+  );
+}
+
+function ProfileStackScreen({ navigation }: { navigation: any }) {
+  return (
+    <SafeAreaView style={styles.screenSafe} edges={['top', 'bottom']}>
+      <ProfileScreen onBack={() => navigation.goBack()} />
+    </SafeAreaView>
+  );
+}
+
+function InfoStackScreen({ navigation }: { navigation: any }) {
+  return (
+    <SafeAreaView style={styles.screenSafe} edges={['top', 'bottom']}>
+      <AppInfoScreen onBack={() => navigation.goBack()} />
+    </SafeAreaView>
+  );
+}
+
+// ==================== PERSISTENT MAIN TABS (0ms SWITCHING) ====================
+function MainTabsScreen() {
   const { user } = useAuth();
   const canAgenda = canAccessModule(user, 'agenda');
   const canMiembros = canAccessModule(user, 'miembros');
-
-  const handleModuleNav = (mod: AppModuleId) => {
-    if (mod === 'inicio') navigation.navigate('MainTabs', { screen: 'HoyTab' });
-    else if (mod === 'agenda') navigation.navigate('MainTabs', { screen: 'AgendaTab' });
-    else if (mod === 'miembros') navigation.navigate('MainTabs', { screen: 'IglesiaTab' });
-    else navigation.navigate(mod);
-  };
 
   return (
     <Tab.Navigator
       tabBar={(props) => <CustomFluidTabBar {...props} />}
       screenOptions={{
         headerShown: false,
-        lazy: true,
+        lazy: false, // Pre-mounts main tabs so switching is 0ms instantaneous
       }}
     >
-      <Tab.Screen name="HoyTab">
-        {() => (
-          <SafeAreaView style={styles.screenSafe} edges={['top']}>
-            <HomeScreen onNavigate={handleModuleNav} />
-          </SafeAreaView>
-        )}
-      </Tab.Screen>
-
-      {canAgenda && (
-        <Tab.Screen name="AgendaTab">
-          {() => (
-            <SafeAreaView style={styles.screenSafe} edges={['top']}>
-              <AgendaScreen onNavigate={handleModuleNav} />
-            </SafeAreaView>
-          )}
-        </Tab.Screen>
-      )}
-
-      {canMiembros && (
-        <Tab.Screen name="IglesiaTab">
-          {() => (
-            <SafeAreaView style={styles.screenSafe} edges={['top']}>
-              <MembersScreen onNavigate={handleModuleNav} />
-            </SafeAreaView>
-          )}
-        </Tab.Screen>
-      )}
-
+      <Tab.Screen name="HoyTab" component={HoyTabScreen} />
+      {canAgenda && <Tab.Screen name="AgendaTab" component={AgendaTabScreen} />}
+      {canMiembros && <Tab.Screen name="IglesiaTab" component={IglesiaTabScreen} />}
       <Tab.Screen name="GestionTab" component={GestionHubScreen} />
     </Tab.Navigator>
   );
 }
 
+// ==================== PERSISTENT CACHE + BACKGROUND PREFETCHER ====================
+function useFastDataWarmup() {
+  const { user } = useAuth();
+
+  // 1. Hydrate cached queries from disk on mount + persist updates silently
+  useEffect(() => {
+    let saveTimer: ReturnType<typeof setTimeout> | null = null;
+
+    (async () => {
+      try {
+        const raw = await AsyncStorage.getItem(QUERY_CACHE_STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw) as Record<string, any>;
+          for (const key of Object.keys(parsed)) {
+            if (PERSISTED_KEYS.has(key) && parsed[key] !== undefined) {
+              queryClient.setQueryData([key], parsed[key]);
+            }
+          }
+        }
+      } catch {}
+    })();
+
+    const unsubscribe = queryClient.getQueryCache().subscribe((event) => {
+      if (event.type !== 'updated' || event.action.type !== 'success') return;
+      const rootKey = event.query.queryKey[0];
+      if (typeof rootKey !== 'string' || !PERSISTED_KEYS.has(rootKey)) return;
+
+      if (saveTimer) clearTimeout(saveTimer);
+      saveTimer = setTimeout(async () => {
+        try {
+          const snapshot: Record<string, any> = {};
+          for (const k of PERSISTED_KEYS) {
+            const val = queryClient.getQueryData([k]);
+            if (val !== undefined) snapshot[k] = val;
+          }
+          await AsyncStorage.setItem(
+            QUERY_CACHE_STORAGE_KEY,
+            JSON.stringify(snapshot)
+          );
+        } catch {}
+      }, 900);
+    });
+
+    return () => {
+      if (saveTimer) clearTimeout(saveTimer);
+      unsubscribe();
+    };
+  }, []);
+
+  // 2. Prefetch permitted core modules in background right after login/restore
+  useEffect(() => {
+    if (!user) return;
+
+    const tasks: Array<Promise<unknown>> = [];
+    if (canAccessModule(user, 'agenda')) {
+      tasks.push(
+        queryClient.prefetchQuery({
+          queryKey: ['actividades'],
+          queryFn: async () => (await api.get('/actividades')).data,
+        })
+      );
+    }
+    if (canAccessModule(user, 'miembros')) {
+      tasks.push(
+        queryClient.prefetchQuery({
+          queryKey: ['miembros'],
+          queryFn: async () => (await api.get('/miembros')).data,
+        })
+      );
+    }
+    if (canAccessModule(user, 'finanzas')) {
+      tasks.push(
+        queryClient.prefetchQuery({
+          queryKey: ['finanzas'],
+          queryFn: async () => (await api.get('/finanzas/datos')).data,
+        })
+      );
+    }
+    if (canAccessModule(user, 'eventos')) {
+      tasks.push(
+        queryClient.prefetchQuery({
+          queryKey: ['eventos'],
+          queryFn: async () => (await api.get('/eventos')).data,
+        })
+      );
+    }
+    if (canAccessModule(user, 'equipo')) {
+      tasks.push(
+        queryClient.prefetchQuery({
+          queryKey: ['equipo'],
+          queryFn: async () => (await api.get('/equipo')).data,
+        })
+      );
+    }
+
+    Promise.allSettled(tasks).catch(() => {});
+  }, [user]);
+}
+
 // ==================== ROOT NAVIGATOR ====================
 function RootNavigator() {
   const { user, initializing } = useAuth();
+  useFastDataWarmup();
 
   if (initializing) {
     return (
-      <Animated.View entering={FadeIn.duration(220)} style={styles.loadingScreen}>
+      <View style={styles.loadingScreen}>
         <ActivityIndicator size="large" color={MD3_COLORS.primary} />
-        <Text style={styles.loadingText}>Preparando Planner Pastoral...</Text>
-      </Animated.View>
+        <Text style={styles.loadingText}>Iniciando Planner Pastoral...</Text>
+      </View>
     );
   }
 
@@ -444,83 +635,21 @@ function RootNavigator() {
         screenOptions={{
           headerShown: false,
           animation: Platform.OS === 'android' ? 'slide_from_right' : 'default',
+          animationDuration: 185,
           gestureEnabled: true,
           contentStyle: { backgroundColor: MD3_COLORS.background },
         }}
       >
         <Stack.Screen name="MainTabs" component={MainTabsScreen} />
-
-        <Stack.Screen name="cartelera">
-          {({ navigation }) => (
-            <SafeAreaView style={styles.screenSafe} edges={['top', 'bottom']}>
-              <CarteleraScreen onBack={() => navigation.goBack()} />
-            </SafeAreaView>
-          )}
-        </Stack.Screen>
-
-        <Stack.Screen name="cumpleaneros">
-          {({ navigation }) => (
-            <SafeAreaView style={styles.screenSafe} edges={['top', 'bottom']}>
-              <BirthdaysScreen onBack={() => navigation.goBack()} />
-            </SafeAreaView>
-          )}
-        </Stack.Screen>
-
-        <Stack.Screen name="bautismos">
-          {({ navigation }) => (
-            <SafeAreaView style={styles.screenSafe} edges={['top', 'bottom']}>
-              <BaptismsScreen onBack={() => navigation.goBack()} />
-            </SafeAreaView>
-          )}
-        </Stack.Screen>
-
-        <Stack.Screen name="equipo">
-          {({ navigation }) => (
-            <SafeAreaView style={styles.screenSafe} edges={['top', 'bottom']}>
-              <TeamScreen onBack={() => navigation.goBack()} />
-            </SafeAreaView>
-          )}
-        </Stack.Screen>
-
-        <Stack.Screen name="finanzas">
-          {({ navigation }) => (
-            <SafeAreaView style={styles.screenSafe} edges={['top', 'bottom']}>
-              <FinanceScreen onBack={() => navigation.goBack()} />
-            </SafeAreaView>
-          )}
-        </Stack.Screen>
-
-        <Stack.Screen name="eventos">
-          {({ navigation }) => (
-            <SafeAreaView style={styles.screenSafe} edges={['top', 'bottom']}>
-              <EventsScreen onBack={() => navigation.goBack()} />
-            </SafeAreaView>
-          )}
-        </Stack.Screen>
-
-        <Stack.Screen name="usuarios">
-          {({ navigation }) => (
-            <SafeAreaView style={styles.screenSafe} edges={['top', 'bottom']}>
-              <UsersScreen onBack={() => navigation.goBack()} />
-            </SafeAreaView>
-          )}
-        </Stack.Screen>
-
-        <Stack.Screen name="perfil">
-          {({ navigation }) => (
-            <SafeAreaView style={styles.screenSafe} edges={['top', 'bottom']}>
-              <ProfileScreen onBack={() => navigation.goBack()} />
-            </SafeAreaView>
-          )}
-        </Stack.Screen>
-
-        <Stack.Screen name="info">
-          {({ navigation }) => (
-            <SafeAreaView style={styles.screenSafe} edges={['top', 'bottom']}>
-              <AppInfoScreen onBack={() => navigation.goBack()} />
-            </SafeAreaView>
-          )}
-        </Stack.Screen>
+        <Stack.Screen name="cartelera" component={CarteleraStackScreen} />
+        <Stack.Screen name="cumpleaneros" component={BirthdaysStackScreen} />
+        <Stack.Screen name="bautismos" component={BaptismsStackScreen} />
+        <Stack.Screen name="equipo" component={TeamStackScreen} />
+        <Stack.Screen name="finanzas" component={FinanceStackScreen} />
+        <Stack.Screen name="eventos" component={EventsStackScreen} />
+        <Stack.Screen name="usuarios" component={UsersStackScreen} />
+        <Stack.Screen name="perfil" component={ProfileStackScreen} />
+        <Stack.Screen name="info" component={InfoStackScreen} />
       </Stack.Navigator>
     </NavigationContainer>
   );
@@ -569,9 +698,9 @@ const styles = StyleSheet.create({
   },
   floatingDock: {
     flexDirection: 'row',
-    backgroundColor: 'rgba(255, 255, 255, 0.97)',
-    borderRadius: 28,
-    paddingVertical: 8,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 26,
+    paddingVertical: 7,
     paddingHorizontal: 8,
     borderWidth: 1,
     borderColor: 'rgba(15, 23, 42, 0.06)',
@@ -583,8 +712,8 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
   },
   tabIconContainer: {
-    width: 58,
-    height: 34,
+    width: 56,
+    height: 32,
     alignItems: 'center',
     justifyContent: 'center',
     position: 'relative',
@@ -597,7 +726,7 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
     backgroundColor: MD3_COLORS.primary,
-    borderRadius: 17,
+    borderRadius: 16,
   },
   tabLabel: {
     fontSize: 12,
@@ -609,17 +738,17 @@ const styles = StyleSheet.create({
     fontWeight: '900',
   },
   hubSectionLabel: {
-    fontSize: 12.5,
+    fontSize: 12,
     fontWeight: '800',
     color: MD3_COLORS.textMuted,
     textTransform: 'uppercase',
     letterSpacing: 0.7,
-    marginBottom: 10,
+    marginBottom: 9,
     marginLeft: 4,
   },
   hubGroupCard: {
     backgroundColor: '#FFFFFF',
-    borderRadius: 26,
+    borderRadius: 24,
     borderWidth: 1,
     borderColor: MD3_COLORS.hairline,
     overflow: 'hidden',
@@ -627,36 +756,36 @@ const styles = StyleSheet.create({
   hubRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 18,
-    paddingVertical: 16,
-    gap: 14,
+    paddingHorizontal: 16,
+    paddingVertical: 15,
+    gap: 13,
   },
   hubRowDivider: {
     borderTopWidth: 1,
-    borderTopColor: 'rgba(15, 23, 42, 0.045)',
+    borderTopColor: 'rgba(15, 23, 42, 0.05)',
   },
   hubIcon: {
-    width: 50,
-    height: 50,
-    borderRadius: 16,
+    width: 48,
+    height: 48,
+    borderRadius: 15,
     alignItems: 'center',
     justifyContent: 'center',
   },
   hubTitle: {
-    fontSize: 16.5,
+    fontSize: 16,
     fontWeight: '800',
     color: MD3_COLORS.onSurface,
   },
   hubDesc: {
-    fontSize: 13,
+    fontSize: 12.5,
     fontWeight: '600',
     color: MD3_COLORS.textMuted,
     marginTop: 2,
   },
   chevronCircle: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+    width: 30,
+    height: 30,
+    borderRadius: 15,
     backgroundColor: '#F4F6FA',
     alignItems: 'center',
     justifyContent: 'center',

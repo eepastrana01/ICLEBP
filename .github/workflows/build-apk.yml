@@ -67,7 +67,7 @@ jobs:
           GRADLE_OPTS: '-Xmx4096m -XX:MaxMetaspaceSize=1024m -Dfile.encoding=UTF-8'
         run: |
           chmod +x ./gradlew
-          ./gradlew assembleRelease -PreactNativeArchitectures=armeabi-v7a,arm64-v8a -Pexpo.useLegacyPackaging=true --no-daemon
+          ./gradlew assembleRelease -PreactNativeArchitectures=armeabi-v7a,arm64-v8a,x86_64 -Pexpo.useLegacyPackaging=true --no-daemon
 
       - name: Prepare APK Asset
         run: |
@@ -83,13 +83,13 @@ jobs:
       - name: Publish APK to GitHub Latest Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: apk-v2.6
-          name: Planner Pastoral Android v2.6 (Fluid Edition)
+          tag_name: apk-v2.7
+          name: Planner Pastoral Android v2.7 (Fluid Turbo Edition)
           body: |
-            Instalador oficial de **Planner Pastoral ICLEBP** v2.6 Fluid Edition para Android.
-            - Motor nativo **Reanimated + Gesture Handler a 60/120 fps** con física de resortes, hojas deslizables suaves y navegación nativa acelerada por GPU.
-            - Superficies refinadas de contraste orgánico, tipografía clara y sesión persistente automática.
-            - Generación nativa de PDFs (Fe de Bautismo, Cartelera Mensual, Cumpleañeros y Rifas).
+            Instalador oficial de **Planner Pastoral ICLEBP** v2.7 Fluid Turbo Edition para Android y Emulador PC (`arm64-v8a`, `armeabi-v7a`, `x86_64` nativo).
+            - **Gesto nativo Swipe-to-Dismiss** en todas las hojas emergentes (`SmoothSheet`) con seguimiento táctil a 60/120 fps.
+            - **Agenda Pastoral rediseñada** con tarjetas 100% uniformes, vista integrada de Lista y Calendario mensual de 7 columnas, y selector de fechas preciso.
+            - **Rendimiento Turbo**: caché instantáneo persistente (0ms al cambiar pestañas), actualizaciones optimistas inmediatas y binarios nativos `x86_64` + `arm64-v8a`.
           files: PlannerPastoral-ICLEBP.apk
           draft: false
           prerelease: false

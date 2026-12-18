@@ -7,7 +7,6 @@ import {
 } from 'react-native';
 import { Text } from 'react-native-paper';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import Animated, { FadeInDown } from 'react-native-reanimated';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import api from '../lib/api';
 import { useAuth } from '../context/AuthContext';
@@ -136,15 +135,14 @@ export default function TeamScreen({ onBack }: { onBack: () => void }) {
         {isLoading ? (
           <SkeletonList count={4} />
         ) : (
-          [1, 2, 3, 4, 5, 6].map((nivel, idx) => {
+          [1, 2, 3, 4, 5, 6].map((nivel) => {
             const items = equipo.filter((x) => x.nivel === nivel);
             if (items.length === 0) return null;
             const meta = NIVELES_META[nivel];
 
             return (
-              <Animated.View
+              <View
                 key={nivel}
-                entering={FadeInDown.duration(280).delay(idx * 45)}
                 style={styles.levelBlock}
               >
                 <View style={styles.levelHeader}>
@@ -206,7 +204,7 @@ export default function TeamScreen({ onBack }: { onBack: () => void }) {
                     );
                   })}
                 </View>
-              </Animated.View>
+              </View>
             );
           })
         )}

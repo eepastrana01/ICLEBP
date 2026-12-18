@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import {
   View,
   StyleSheet,
@@ -14,6 +14,11 @@ import {
   type KeyboardTypeOptions,
 } from 'react-native';
 import { Text, ActivityIndicator } from 'react-native-paper';
+import {
+  Gesture,
+  GestureDetector,
+  GestureHandlerRootView,
+} from 'react-native-gesture-handler';
 import Animated, {
   useSharedValue,
   useAnimatedStyle,
@@ -21,7 +26,7 @@ import Animated, {
   withTiming,
   withRepeat,
   withSequence,
-  FadeInDown,
+  runOnJS,
   Easing,
 } from 'react-native-reanimated';
 import * as Haptics from 'expo-haptics';
@@ -30,18 +35,77 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import {
   MD3_COLORS,
   SOFT_SHADOW,
-  SPRING_SNAPPY,
   SPRING_SILKY,
 } from '../theme/md3Theme';
 import {
   MONTH_NAMES,
+  DAY_NAMES_SHORT,
   parseLocalDate,
   formatReadableDate,
+  toIsoDateString,
 } from '../types/models';
 
 const SCREEN_HEIGHT = Dimensions.get('window').height;
 
-// ==================== 1. UI-THREAD SPRING PRESSABLE ====================
+// Keys that belong on the outer Animated.View so Yoga flexbox layouts (rows, grids, percentages)
+// work identically to a direct View/Pressable child.
+const OUTER_FLEX_KEYS = new Set<keyof ViewStyle>([
+  'flex',
+  'flexGrow',
+  'flexShrink',
+  'flexBasis',
+  'width',
+  'minWidth',
+  'maxWidth',
+  'alignSelf',
+  'margin',
+  'marginTop',
+  'marginRight',
+  'marginBottom',
+  'marginLeft',
+  'marginHorizontal',
+  'marginVertical',
+  'position',
+  'top',
+  'right',
+  'bottom',
+  'left',
+  'zIndex',
+]);
+
+function splitOuterAndInnerStyle(style?: StyleProp<ViewStyle>): {
+  outerStyle: ViewStyle;
+  innerStyle: ViewStyle;
+} {
+  const flat = (StyleSheet.flatten(style) || {}) as Record<string, any>;
+  const outerStyle: Record<string, any> = {};
+  const innerStyle: Record<string, any> = {};
+
+  for (const key of Object.keys(flat)) {
+    const val = flat[key];
+    if (val === undefined) continue;
+    if (OUTER_FLEX_KEYS.has(key as keyof ViewStyle)) {
+      outerStyle[key] = val;
+    } else {
+      innerStyle[key] = val;
+    }
+  }
+
+  // Prevent long text inside flex: 1 items from overflowing horizontal card rows
+  if (
+    (outerStyle.flex !== undefined || outerStyle.flexGrow !== undefined) &&
+    outerStyle.minWidth === undefined
+  ) {
+    outerStyle.minWidth = 0;
+  }
+
+  return {
+    outerStyle: outerStyle as ViewStyle,
+    innerStyle: innerStyle as ViewStyle,
+  };
+}
+
+// ==================== 1. FAST UI-THREAD SPRING PRESSABLE ====================
 interface SpringPressableProps {
   children: React.ReactNode;
   onPress?: () => void;
@@ -55,40 +119,56 @@ export function SpringPressable({
   children,
   onPress,
   disabled = false,
-  scaleDown = 0.968,
+  scaleDown = 0.972,
   haptic = false,
   style,
 }: SpringPressableProps) {
   const scale = useSharedValue(1);
-  const opacity = useSharedValue(1);
+  const { outerStyle, innerStyle } = useMemo(() => splitOuterAndInnerStyle(style), [style]);
 
   const animatedStyle = useAnimatedStyle(() => ({
     transform: [{ scale: scale.value }],
-    opacity: opacity.value,
   }));
 
-  return (
-    <Pressable
-      disabled={disabled}
-      onPressIn={() => {
-        scale.value = withSpring(scaleDown, SPRING_SNAPPY);
-        opacity.value = withTiming(0.92, { duration: 90 });
-      }}
-      onPressOut={() => {
-        scale.value = withSpring(1, SPRING_SNAPPY);
-        opacity.value = withTiming(1, { duration: 140 });
-      }}
-      onPress={() => {
-        if (haptic) {
-          Haptics.selectionAsync().catch(() => {});
-        }
-        onPress?.();
-      }}
-    >
-      <Animated.View style={[style, animatedStyle, disabled && { opacity: 0.5 }]}>
+  const isInteractive = Boolean(onPress) && !disabled;
+
+  if (!onPress) {
+    return (
+      <View style={[outerStyle, innerStyle, disabled && { opacity: 0.5 }]}>
         {children}
-      </Animated.View>
-    </Pressable>
+      </View>
+    );
+  }
+
+  return (
+    <Animated.View
+      style={[outerStyle, animatedStyle, disabled && { opacity: 0.5 }]}
+    >
+      <Pressable
+        disabled={!isInteractive}
+        onPressIn={() => {
+          scale.value = withTiming(scaleDown, {
+            duration: 70,
+            easing: Easing.out(Easing.quad),
+          });
+        }}
+        onPressOut={() => {
+          scale.value = withTiming(1, {
+            duration: 120,
+            easing: Easing.out(Easing.cubic),
+          });
+        }}
+        onPress={() => {
+          if (haptic) {
+            Haptics.selectionAsync().catch(() => {});
+          }
+          onPress?.();
+        }}
+        style={innerStyle}
+      >
+        {children}
+      </Pressable>
+    </Animated.View>
   );
 }
 
@@ -97,7 +177,6 @@ export function FluidCard({
   children,
   style,
   onPress,
-  delay = 0,
 }: {
   children: React.ReactNode;
   style?: StyleProp<ViewStyle>;
@@ -108,21 +187,15 @@ export function FluidCard({
     <View style={[styles.fluidCard, SOFT_SHADOW, style]}>{children}</View>
   );
 
-  return (
-    <Animated.View
-      entering={FadeInDown.duration(280)
-        .delay(delay)
-        .easing(Easing.out(Easing.cubic))}
-    >
-      {onPress ? (
-        <SpringPressable onPress={onPress} haptic scaleDown={0.978}>
-          {cardContent}
-        </SpringPressable>
-      ) : (
-        cardContent
-      )}
-    </Animated.View>
-  );
+  if (onPress) {
+    return (
+      <SpringPressable onPress={onPress} haptic scaleDown={0.98}>
+        {cardContent}
+      </SpringPressable>
+    );
+  }
+
+  return cardContent;
 }
 
 // ==================== 3. GLIDING SEGMENTED PILL CONTROL ====================
@@ -182,11 +255,14 @@ export function FluidSegmentedControl<T extends string>({
               {opt.icon ? (
                 <MaterialCommunityIcons
                   name={opt.icon as any}
-                  size={17}
+                  size={16}
                   color={active ? MD3_COLORS.onSurface : MD3_COLORS.textMuted}
                 />
               ) : null}
-              <Text style={[styles.segLabel, active && styles.segLabelActive]}>
+              <Text
+                style={[styles.segLabel, active && styles.segLabelActive]}
+                numberOfLines={1}
+              >
                 {opt.label}
               </Text>
             </View>
@@ -197,7 +273,7 @@ export function FluidSegmentedControl<T extends string>({
   );
 }
 
-// ==================== 4. SCULPTED SOFT INPUT (NO BOXY WIREFRAMES) ====================
+// ==================== 4. SCULPTED SOFT INPUT ====================
 interface FluidInputProps {
   label?: string;
   value: string;
@@ -235,16 +311,17 @@ export function FluidInput({
       <View
         style={[
           styles.inputBox,
-          multiline && { minHeight: 84, alignItems: 'flex-start', paddingVertical: 12 },
+          compact && { minHeight: 48 },
+          multiline && { minHeight: 84, alignItems: 'flex-start', paddingVertical: 10 },
           focused && styles.inputBoxFocused,
         ]}
       >
         {icon ? (
           <MaterialCommunityIcons
             name={icon as any}
-            size={21}
+            size={20}
             color={focused ? MD3_COLORS.secondary : MD3_COLORS.outline}
-            style={multiline ? { marginTop: 3 } : undefined}
+            style={multiline ? { marginTop: 4 } : undefined}
           />
         ) : null}
         <NativeTextInput
@@ -261,6 +338,7 @@ export function FluidInput({
           onBlur={() => setFocused(false)}
           style={[
             styles.nativeInput,
+            compact && { fontSize: 15, paddingVertical: 8 },
             multiline && { textAlignVertical: 'top', minHeight: 58 },
           ]}
         />
@@ -268,7 +346,7 @@ export function FluidInput({
           <Pressable onPress={onRightPress} hitSlop={12}>
             <MaterialCommunityIcons
               name={rightIcon as any}
-              size={21}
+              size={20}
               color={MD3_COLORS.textMuted}
             />
           </Pressable>
@@ -278,7 +356,7 @@ export function FluidInput({
   );
 }
 
-// ==================== 5. SILKY ANIMATED BOTTOM SHEET ====================
+// ==================== 5. SWIPEABLE SILKY BOTTOM SHEET ====================
 interface SmoothSheetProps {
   visible: boolean;
   onClose: () => void;
@@ -298,27 +376,81 @@ export function SmoothSheet({
 }: SmoothSheetProps) {
   const [rendered, setRendered] = useState(visible);
   const backdropOpacity = useSharedValue(0);
-  const translateY = useSharedValue(SCREEN_HEIGHT * 0.75);
+  const translateY = useSharedValue(SCREEN_HEIGHT * 0.65);
+
+  const finishGestureClose = useCallback(() => {
+    setRendered(false);
+    onClose();
+  }, [onClose]);
 
   useEffect(() => {
     if (visible) {
       setRendered(true);
-      backdropOpacity.value = withTiming(1, { duration: 220 });
-      translateY.value = withSpring(0, {
-        damping: 25,
-        stiffness: 240,
-        mass: 0.78,
+      translateY.value = SCREEN_HEIGHT * 0.55;
+      backdropOpacity.value = 0;
+      const raf = requestAnimationFrame(() => {
+        backdropOpacity.value = withTiming(1, { duration: 180 });
+        translateY.value = withSpring(0, {
+          damping: 28,
+          stiffness: 340,
+          mass: 0.68,
+        });
       });
+      return () => cancelAnimationFrame(raf);
     } else if (rendered) {
-      backdropOpacity.value = withTiming(0, { duration: 180 });
+      backdropOpacity.value = withTiming(0, { duration: 150 });
       translateY.value = withTiming(
-        SCREEN_HEIGHT * 0.75,
-        { duration: 200, easing: Easing.in(Easing.cubic) }
+        SCREEN_HEIGHT * 0.7,
+        { duration: 170, easing: Easing.in(Easing.cubic) }
       );
-      const timer = setTimeout(() => setRendered(false), 210);
+      const timer = setTimeout(() => setRendered(false), 175);
       return () => clearTimeout(timer);
     }
   }, [visible, rendered, backdropOpacity, translateY]);
+
+  const triggerHapticClose = useCallback(() => {
+    Haptics.selectionAsync().catch(() => {});
+  }, []);
+
+  const panGesture = useMemo(
+    () =>
+      Gesture.Pan()
+        .activeOffsetY([-10, 6])
+        .onUpdate((e) => {
+          if (e.translationY >= 0) {
+            translateY.value = e.translationY;
+            const progress = Math.min(1, e.translationY / (SCREEN_HEIGHT * 0.42));
+            backdropOpacity.value = 1 - progress * 0.85;
+          } else {
+            // Subtle upward rubber-band
+            translateY.value = e.translationY * 0.12;
+          }
+        })
+        .onEnd((e) => {
+          const shouldClose = e.translationY > 88 || e.velocityY > 620;
+          if (shouldClose) {
+            runOnJS(triggerHapticClose)();
+            backdropOpacity.value = withTiming(0, { duration: 150 });
+            translateY.value = withTiming(
+              SCREEN_HEIGHT * 0.75,
+              { duration: 165, easing: Easing.out(Easing.cubic) },
+              (finished) => {
+                if (finished) {
+                  runOnJS(finishGestureClose)();
+                }
+              }
+            );
+          } else {
+            backdropOpacity.value = withTiming(1, { duration: 140 });
+            translateY.value = withSpring(0, {
+              damping: 26,
+              stiffness: 340,
+              mass: 0.65,
+            });
+          }
+        }),
+    [backdropOpacity, translateY, finishGestureClose, triggerHapticClose]
+  );
 
   const backdropStyle = useAnimatedStyle(() => ({
     opacity: backdropOpacity.value,
@@ -338,46 +470,66 @@ export function SmoothSheet({
       statusBarTranslucent
       onRequestClose={onClose}
     >
-      <KeyboardAvoidingView
-        style={styles.sheetRoot}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      >
-        <Animated.View style={[styles.sheetBackdrop, backdropStyle]}>
-          <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
-        </Animated.View>
+      <GestureHandlerRootView style={{ flex: 1 }}>
+        <KeyboardAvoidingView
+          style={styles.sheetRoot}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        >
+          <Animated.View style={[styles.sheetBackdrop, backdropStyle]}>
+            <Pressable
+              style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }}
+              onPress={onClose}
+            />
+          </Animated.View>
 
-        <Animated.View style={[styles.sheetContainer, sheetStyle]}>
-          <View style={styles.sheetHandleWrap}>
-            <View style={styles.sheetHandle} />
-          </View>
+          <Animated.View style={[styles.sheetContainer, sheetStyle]}>
+            <GestureDetector gesture={panGesture}>
+              <Animated.View style={styles.sheetDragZone}>
+                <View style={styles.sheetHandleWrap}>
+                  <View style={styles.sheetHandle} />
+                </View>
 
-          <View style={styles.sheetHeader}>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.sheetTitle}>{title}</Text>
-              {subtitle ? (
-                <Text style={styles.sheetSub}>{subtitle}</Text>
-              ) : null}
-            </View>
-            <SpringPressable onPress={onClose} style={styles.closeCircle}>
-              <MaterialCommunityIcons
-                name="close"
-                size={21}
-                color={MD3_COLORS.onSurfaceVariant}
-              />
-            </SpringPressable>
-          </View>
+                <View style={styles.sheetHeader}>
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text style={styles.sheetTitle} numberOfLines={1}>
+                      {title}
+                    </Text>
+                    {subtitle ? (
+                      <Text style={styles.sheetSub} numberOfLines={1}>
+                        {subtitle}
+                      </Text>
+                    ) : null}
+                  </View>
+                  <Pressable
+                    onPress={onClose}
+                    hitSlop={10}
+                    style={({ pressed }) => [
+                      styles.closeCircle,
+                      pressed && { opacity: 0.7, transform: [{ scale: 0.94 }] },
+                    ]}
+                  >
+                    <MaterialCommunityIcons
+                      name="close"
+                      size={20}
+                      color={MD3_COLORS.onSurfaceVariant}
+                    />
+                  </Pressable>
+                </View>
+              </Animated.View>
+            </GestureDetector>
 
-          <ScrollView
-            showsVerticalScrollIndicator={false}
-            keyboardShouldPersistTaps="handled"
-            contentContainerStyle={{ paddingBottom: 12 }}
-          >
-            {children}
-          </ScrollView>
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={{ paddingBottom: 12 }}
+            >
+              {children}
+            </ScrollView>
 
-          {footer ? <View style={styles.sheetFooter}>{footer}</View> : null}
-        </Animated.View>
-      </KeyboardAvoidingView>
+            {footer ? <View style={styles.sheetFooter}>{footer}</View> : null}
+          </Animated.View>
+        </KeyboardAvoidingView>
+      </GestureHandlerRootView>
     </RNModal>
   );
 }
@@ -411,12 +563,12 @@ export function ScreenHeader({
           >
             <MaterialCommunityIcons
               name="arrow-left"
-              size={23}
+              size={22}
               color={MD3_COLORS.onSurface}
             />
           </SpringPressable>
         )}
-        <View style={{ flex: 1 }}>
+        <View style={{ flex: 1, minWidth: 0 }}>
           <Text style={styles.headerTitle} numberOfLines={1}>
             {title}
           </Text>
@@ -439,7 +591,7 @@ export function ScreenHeader({
             {rightActionIcon ? (
               <MaterialCommunityIcons
                 name={rightActionIcon as any}
-                size={19}
+                size={18}
                 color="#FFFFFF"
               />
             ) : null}
@@ -475,7 +627,8 @@ export function ActionButton({
   compact = false,
   fullWidth = false,
 }: ActionButtonProps) {
-  const isGradient = variant === 'primary' || variant === 'secondary' || variant === 'whatsapp';
+  const isGradient =
+    variant === 'primary' || variant === 'secondary' || variant === 'whatsapp';
 
   const palette = {
     primary: {
@@ -523,7 +676,7 @@ export function ActionButton({
       ) : icon ? (
         <MaterialCommunityIcons
           name={icon as any}
-          size={compact ? 18 : 21}
+          size={compact ? 18 : 20}
           color={palette.text}
         />
       ) : null}
@@ -533,9 +686,10 @@ export function ActionButton({
             styles.actionBtnLabel,
             {
               color: palette.text,
-              fontSize: compact ? 13.5 : 15.5,
+              fontSize: compact ? 13.5 : 15,
             },
           ]}
+          numberOfLines={1}
         >
           {label}
         </Text>
@@ -558,8 +712,8 @@ export function ActionButton({
           style={[
             styles.actionBtn,
             {
-              minHeight: compact ? 42 : 54,
-              paddingHorizontal: compact ? (label ? 14 : 11) : 20,
+              minHeight: compact ? 42 : 52,
+              paddingHorizontal: compact ? (label ? 14 : 11) : 18,
               borderWidth: 0,
             },
           ]}
@@ -574,8 +728,8 @@ export function ActionButton({
               backgroundColor: palette.bg,
               borderColor: palette.border,
               borderWidth: palette.border === 'transparent' ? 0 : 1,
-              minHeight: compact ? 42 : 54,
-              paddingHorizontal: compact ? (label ? 14 : 11) : 20,
+              minHeight: compact ? 42 : 52,
+              paddingHorizontal: compact ? (label ? 14 : 11) : 18,
             },
           ]}
         >
@@ -588,7 +742,7 @@ export function ActionButton({
 
 // ==================== 8. ANIMATED PROGRESS BAR ====================
 export function FluidProgressBar({
-  progress, // 0..100
+  progress,
   color = '#2563EB',
   height = 8,
 }: {
@@ -597,10 +751,13 @@ export function FluidProgressBar({
   height?: number;
 }) {
   const clamped = Math.max(0, Math.min(100, progress));
-  const widthPct = useSharedValue(0);
+  const widthPct = useSharedValue(clamped);
 
   useEffect(() => {
-    widthPct.value = withSpring(clamped, { damping: 22, stiffness: 140 });
+    widthPct.value = withTiming(clamped, {
+      duration: 280,
+      easing: Easing.out(Easing.cubic),
+    });
   }, [clamped, widthPct]);
 
   const fillStyle = useAnimatedStyle(() => ({
@@ -626,8 +783,8 @@ export function SkeletonList({ count = 3 }: { count?: number }) {
   useEffect(() => {
     pulse.value = withRepeat(
       withSequence(
-        withTiming(0.95, { duration: 750 }),
-        withTiming(0.45, { duration: 750 })
+        withTiming(0.92, { duration: 650 }),
+        withTiming(0.45, { duration: 650 })
       ),
       -1,
       true
@@ -639,7 +796,7 @@ export function SkeletonList({ count = 3 }: { count?: number }) {
   }));
 
   return (
-    <View style={{ gap: 12, marginTop: 6 }}>
+    <View style={{ gap: 10, marginTop: 4 }}>
       {Array.from({ length: count }).map((_, idx) => (
         <Animated.View key={idx} style={[styles.skeletonCard, animStyle]}>
           <View style={styles.skeletonCircle} />
@@ -653,7 +810,13 @@ export function SkeletonList({ count = 3 }: { count?: number }) {
   );
 }
 
-// ==================== 10. VISUAL SPANISH DATE PICKER (SMOOTH SHEET) ====================
+// ==================== 10. PRECISION 7-COLUMN SPANISH DATE PICKER ====================
+const MONTH_ROWS = [
+  [0, 1, 2, 3],
+  [4, 5, 6, 7],
+  [8, 9, 10, 11],
+];
+
 export function DatePickerField({
   label,
   value,
@@ -675,6 +838,8 @@ export function DatePickerField({
   const [selDay, setSelDay] = useState(parsed.getDate());
   const [showYearList, setShowYearList] = useState(false);
 
+  const todayIso = useMemo(() => toIsoDateString(), []);
+
   const openPicker = () => {
     const d = parseLocalDate(value || undefined);
     setSelYear(d.getFullYear());
@@ -685,7 +850,32 @@ export function DatePickerField({
   };
 
   const daysInMonth = new Date(selYear, selMonth + 1, 0).getDate();
+  const firstWeekday = new Date(selYear, selMonth, 1).getDay(); // 0 = Sun .. 6 = Sat
   const validDay = Math.min(selDay, daysInMonth);
+
+  // Build exact 7-column calendar weeks so every row has 7 equal flex cells
+  const calendarWeeks = useMemo(() => {
+    const slots: Array<number | null> = [];
+    for (let i = 0; i < firstWeekday; i++) slots.push(null);
+    for (let d = 1; d <= daysInMonth; d++) slots.push(d);
+    while (slots.length % 7 !== 0) slots.push(null);
+
+    const weeks: Array<Array<number | null>> = [];
+    for (let i = 0; i < slots.length; i += 7) {
+      weeks.push(slots.slice(i, i + 7));
+    }
+    return weeks;
+  }, [firstWeekday, daysInMonth]);
+
+  const yearRows = useMemo(() => {
+    const list: number[] = [];
+    for (let y = maxYear; y >= minYear; y--) list.push(y);
+    const rows: number[][] = [];
+    for (let i = 0; i < list.length; i += 4) {
+      rows.push(list.slice(i, i + 4));
+    }
+    return rows;
+  }, [minYear, maxYear]);
 
   const handleConfirm = () => {
     const m = String(selMonth + 1).padStart(2, '0');
@@ -694,36 +884,39 @@ export function DatePickerField({
     setOpen(false);
   };
 
-  const years: number[] = [];
-  for (let y = maxYear; y >= minYear; y--) {
-    years.push(y);
-  }
-
   return (
     <View style={{ marginBottom: 14 }}>
       <Text style={styles.fieldLabel}>{label}</Text>
-      <SpringPressable onPress={openPicker} haptic style={styles.dateButton}>
+      <Pressable
+        onPress={openPicker}
+        style={({ pressed }) => [
+          styles.dateButton,
+          pressed && { opacity: 0.85, backgroundColor: '#E8EEF6' },
+        ]}
+      >
         <View style={styles.dateButtonInner}>
           <View style={styles.dateIconWrap}>
             <MaterialCommunityIcons
               name="calendar-month-outline"
-              size={22}
+              size={21}
               color={MD3_COLORS.secondary}
             />
           </View>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.dateValueText}>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={styles.dateValueText} numberOfLines={1}>
               {value ? formatReadableDate(value) : 'Seleccionar fecha'}
             </Text>
-            <Text style={styles.dateHintText}>Toca para elegir día, mes y año</Text>
+            <Text style={styles.dateHintText} numberOfLines={1}>
+              Toca para elegir día, mes y año
+            </Text>
           </View>
           <MaterialCommunityIcons
             name="chevron-down"
-            size={22}
+            size={21}
             color={MD3_COLORS.textMuted}
           />
         </View>
-      </SpringPressable>
+      </Pressable>
 
       <SmoothSheet
         visible={open}
@@ -752,122 +945,200 @@ export function DatePickerField({
           </View>
         }
       >
+        {/* Year Stepper Row */}
         <View style={styles.yearRow}>
-          <SpringPressable
-            haptic
-            style={styles.yearStepBtn}
-            onPress={() => setSelYear((y) => Math.max(minYear, y - 1))}
+          <Pressable
+            onPress={() => {
+              Haptics.selectionAsync().catch(() => {});
+              setSelYear((y) => Math.max(minYear, y - 1));
+            }}
+            style={({ pressed }) => [
+              styles.yearStepBtn,
+              pressed && styles.cellPressed,
+            ]}
           >
-            <MaterialCommunityIcons name="minus" size={22} color={MD3_COLORS.onSurface} />
-          </SpringPressable>
+            <MaterialCommunityIcons
+              name="minus"
+              size={21}
+              color={MD3_COLORS.onSurface}
+            />
+          </Pressable>
 
-          <SpringPressable
-            haptic
-            style={styles.yearCenterChip}
-            onPress={() => setShowYearList((v) => !v)}
+          <Pressable
+            onPress={() => {
+              Haptics.selectionAsync().catch(() => {});
+              setShowYearList((v) => !v);
+            }}
+            style={({ pressed }) => [
+              styles.yearCenterChip,
+              pressed && { opacity: 0.85 },
+            ]}
           >
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-              <Text style={styles.yearCenterText}>Año {selYear}</Text>
-              <MaterialCommunityIcons
-                name={showYearList ? 'chevron-up' : 'chevron-down'}
-                size={20}
-                color={MD3_COLORS.secondary}
-              />
-            </View>
-          </SpringPressable>
+            <Text style={styles.yearCenterText}>Año {selYear}</Text>
+            <MaterialCommunityIcons
+              name={showYearList ? 'chevron-up' : 'chevron-down'}
+              size={20}
+              color={MD3_COLORS.secondary}
+            />
+          </Pressable>
 
-          <SpringPressable
-            haptic
-            style={styles.yearStepBtn}
-            onPress={() => setSelYear((y) => Math.min(maxYear, y + 1))}
+          <Pressable
+            onPress={() => {
+              Haptics.selectionAsync().catch(() => {});
+              setSelYear((y) => Math.min(maxYear, y + 1));
+            }}
+            style={({ pressed }) => [
+              styles.yearStepBtn,
+              pressed && styles.cellPressed,
+            ]}
           >
-            <MaterialCommunityIcons name="plus" size={22} color={MD3_COLORS.onSurface} />
-          </SpringPressable>
+            <MaterialCommunityIcons
+              name="plus"
+              size={21}
+              color={MD3_COLORS.onSurface}
+            />
+          </Pressable>
         </View>
 
         {showYearList ? (
-          <View style={styles.yearGrid}>
-            {years.map((yr) => {
-              const active = yr === selYear;
-              return (
-                <SpringPressable
-                  key={yr}
-                  haptic
-                  onPress={() => {
-                    setSelYear(yr);
-                    setShowYearList(false);
-                  }}
-                  style={[
-                    styles.yearGridItem,
-                    active && { backgroundColor: MD3_COLORS.primary },
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.yearGridText,
-                      active && { color: '#FFFFFF', fontWeight: '800' },
-                    ]}
-                  >
-                    {yr}
-                  </Text>
-                </SpringPressable>
-              );
-            })}
+          <View style={{ gap: 8, paddingVertical: 4 }}>
+            {yearRows.map((row, rIdx) => (
+              <View key={rIdx} style={{ flexDirection: 'row', gap: 8 }}>
+                {row.map((yr) => {
+                  const active = yr === selYear;
+                  return (
+                    <Pressable
+                      key={yr}
+                      onPress={() => {
+                        Haptics.selectionAsync().catch(() => {});
+                        setSelYear(yr);
+                        setShowYearList(false);
+                      }}
+                      style={({ pressed }) => [
+                        styles.yearGridCell,
+                        active && styles.yearGridCellActive,
+                        pressed && styles.cellPressed,
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.yearGridText,
+                          active && styles.cellTextActive,
+                        ]}
+                      >
+                        {yr}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+                {row.length < 4 &&
+                  Array.from({ length: 4 - row.length }).map((_, emptyIdx) => (
+                    <View key={`e-${emptyIdx}`} style={{ flex: 1 }} />
+                  ))}
+              </View>
+            ))}
           </View>
         ) : (
           <View>
+            {/* 4x3 Equal-Width Month Matrix */}
             <Text style={styles.subSectionLabel}>Mes</Text>
-            <View style={styles.monthGrid}>
-              {MONTH_NAMES.map((mName, idx) => {
-                const active = idx === selMonth;
-                return (
-                  <SpringPressable
-                    key={mName}
-                    haptic
-                    onPress={() => setSelMonth(idx)}
-                    style={[
-                      styles.monthChip,
-                      active && { backgroundColor: MD3_COLORS.secondary },
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.monthChipText,
-                        active && { color: '#FFFFFF', fontWeight: '800' },
-                      ]}
-                    >
-                      {mName.substring(0, 3)}
-                    </Text>
-                  </SpringPressable>
-                );
-              })}
+            <View style={{ gap: 8 }}>
+              {MONTH_ROWS.map((row, rIdx) => (
+                <View key={rIdx} style={{ flexDirection: 'row', gap: 8 }}>
+                  {row.map((mIdx) => {
+                    const active = mIdx === selMonth;
+                    return (
+                      <Pressable
+                        key={mIdx}
+                        onPress={() => {
+                          Haptics.selectionAsync().catch(() => {});
+                          setSelMonth(mIdx);
+                        }}
+                        style={({ pressed }) => [
+                          styles.monthCell,
+                          active && styles.monthCellActive,
+                          pressed && styles.cellPressed,
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.monthCellText,
+                            active && styles.cellTextActive,
+                          ]}
+                          numberOfLines={1}
+                        >
+                          {MONTH_NAMES[mIdx].substring(0, 3)}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              ))}
             </View>
 
-            <Text style={[styles.subSectionLabel, { marginTop: 14 }]}>Día</Text>
-            <View style={styles.dayGrid}>
-              {Array.from({ length: daysInMonth }, (_, i) => i + 1).map((dNum) => {
-                const active = dNum === validDay;
-                return (
-                  <SpringPressable
-                    key={dNum}
-                    haptic
-                    onPress={() => setSelDay(dNum)}
-                    style={[
-                      styles.dayCell,
-                      active && { backgroundColor: MD3_COLORS.primary },
-                    ]}
-                  >
+            {/* 7-Column Real Weekday Calendar Matrix */}
+            <Text style={[styles.subSectionLabel, { marginTop: 16 }]}>
+              Calendario del Mes
+            </Text>
+            <View style={styles.calendarBox}>
+              <View style={styles.weekHeaderRow}>
+                {DAY_NAMES_SHORT.map((dName, idx) => (
+                  <View key={idx} style={styles.weekHeaderCell}>
                     <Text
                       style={[
-                        styles.dayCellText,
-                        active && { color: '#FFFFFF', fontWeight: '800' },
+                        styles.weekHeaderText,
+                        idx === 0 && { color: MD3_COLORS.secondary },
                       ]}
                     >
-                      {dNum}
+                      {dName.substring(0, 2)}
                     </Text>
-                  </SpringPressable>
-                );
-              })}
+                  </View>
+                ))}
+              </View>
+
+              <View style={{ gap: 6 }}>
+                {calendarWeeks.map((week, wIdx) => (
+                  <View key={wIdx} style={styles.weekRow}>
+                    {week.map((dayNum, cIdx) => {
+                      if (dayNum === null) {
+                        return <View key={`empty-${cIdx}`} style={styles.dayCellEmpty} />;
+                      }
+                      const active = dayNum === validDay;
+                      const cellIso = `${selYear}-${String(selMonth + 1).padStart(
+                        2,
+                        '0'
+                      )}-${String(dayNum).padStart(2, '0')}`;
+                      const isToday = cellIso === todayIso;
+
+                      return (
+                        <Pressable
+                          key={dayNum}
+                          onPress={() => {
+                            Haptics.selectionAsync().catch(() => {});
+                            setSelDay(dayNum);
+                          }}
+                          style={({ pressed }) => [
+                            styles.dayCell,
+                            isToday && !active && styles.dayCellToday,
+                            active && styles.dayCellActive,
+                            pressed && styles.cellPressed,
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.dayCellText,
+                              isToday && !active && { color: MD3_COLORS.secondary, fontWeight: '900' },
+                              active && styles.cellTextActive,
+                            ]}
+                          >
+                            {dayNum}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                ))}
+              </View>
             </View>
           </View>
         )}
@@ -937,20 +1208,20 @@ export function EmptyState({
   subtitle: string;
 }) {
   return (
-    <Animated.View entering={FadeInDown.duration(280)} style={[styles.emptyBox, SOFT_SHADOW]}>
+    <View style={[styles.emptyBox, SOFT_SHADOW]}>
       <View style={styles.emptyIconCircle}>
-        <MaterialCommunityIcons name={icon as any} size={34} color={MD3_COLORS.outline} />
+        <MaterialCommunityIcons name={icon as any} size={32} color={MD3_COLORS.outline} />
       </View>
       <Text style={styles.emptyTitle}>{title}</Text>
       <Text style={styles.emptySub}>{subtitle}</Text>
-    </Animated.View>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   fluidCard: {
     backgroundColor: '#FFFFFF',
-    borderRadius: 24,
+    borderRadius: 22,
     padding: 18,
     borderWidth: 1,
     borderColor: MD3_COLORS.hairline,
@@ -958,10 +1229,10 @@ const styles = StyleSheet.create({
   segTrack: {
     flexDirection: 'row',
     backgroundColor: '#E8ECF3',
-    borderRadius: 18,
+    borderRadius: 16,
     padding: 4,
     position: 'relative',
-    minHeight: 48,
+    minHeight: 46,
     alignItems: 'center',
   },
   segIndicator: {
@@ -970,14 +1241,15 @@ const styles = StyleSheet.create({
     bottom: 4,
     left: 4,
     backgroundColor: '#FFFFFF',
-    borderRadius: 14,
+    borderRadius: 12,
   },
   segOption: {
     flex: 1,
-    minHeight: 40,
+    minHeight: 38,
     alignItems: 'center',
     justifyContent: 'center',
     zIndex: 2,
+    paddingHorizontal: 4,
   },
   segOptionInner: {
     flexDirection: 'row',
@@ -1005,9 +1277,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
     backgroundColor: MD3_COLORS.inputFill,
-    borderRadius: 18,
-    minHeight: 56,
-    paddingHorizontal: 15,
+    borderRadius: 16,
+    minHeight: 54,
+    paddingHorizontal: 14,
     borderWidth: 1.5,
     borderColor: 'rgba(148, 163, 184, 0.18)',
   },
@@ -1017,7 +1289,7 @@ const styles = StyleSheet.create({
   },
   nativeInput: {
     flex: 1,
-    fontSize: 16,
+    fontSize: 15.5,
     fontWeight: '600',
     color: MD3_COLORS.onSurface,
     paddingVertical: 10,
@@ -1036,19 +1308,22 @@ const styles = StyleSheet.create({
   },
   sheetContainer: {
     backgroundColor: '#FFFFFF',
-    borderTopLeftRadius: 32,
-    borderTopRightRadius: 32,
-    paddingHorizontal: 22,
-    paddingBottom: Platform.OS === 'ios' ? 32 : 22,
-    maxHeight: '91%',
+    borderTopLeftRadius: 30,
+    borderTopRightRadius: 30,
+    paddingHorizontal: 20,
+    paddingBottom: Platform.OS === 'ios' ? 30 : 20,
+    maxHeight: '90%',
+  },
+  sheetDragZone: {
+    paddingTop: 10,
+    paddingBottom: 6,
   },
   sheetHandleWrap: {
     alignItems: 'center',
-    paddingTop: 12,
-    paddingBottom: 6,
+    paddingVertical: 4,
   },
   sheetHandle: {
-    width: 42,
+    width: 44,
     height: 5,
     borderRadius: 3,
     backgroundColor: '#CBD5E1',
@@ -1058,25 +1333,25 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 12,
-    paddingVertical: 10,
-    marginBottom: 8,
+    paddingTop: 8,
+    paddingBottom: 6,
   },
   sheetTitle: {
-    fontSize: 21,
+    fontSize: 20,
     fontWeight: '900',
     color: MD3_COLORS.onSurface,
     letterSpacing: -0.3,
   },
   sheetSub: {
-    fontSize: 13.5,
+    fontSize: 13,
     fontWeight: '600',
     color: MD3_COLORS.textMuted,
     marginTop: 2,
   },
   closeCircle: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     backgroundColor: '#F1F5F9',
     alignItems: 'center',
     justifyContent: 'center',
@@ -1084,12 +1359,12 @@ const styles = StyleSheet.create({
   sheetFooter: {
     paddingTop: 12,
     borderTopWidth: 1,
-    borderTopColor: 'rgba(15,23,42,0.05)',
+    borderTopColor: 'rgba(15,23,42,0.06)',
   },
   headerContainer: {
     backgroundColor: MD3_COLORS.background,
     paddingHorizontal: 18,
-    paddingTop: 12,
+    paddingTop: 10,
     paddingBottom: 10,
     flexDirection: 'row',
     alignItems: 'center',
@@ -1101,11 +1376,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 12,
     flex: 1,
+    minWidth: 0,
   },
   backButton: {
-    width: 44,
-    height: 44,
-    borderRadius: 15,
+    width: 42,
+    height: 42,
+    borderRadius: 14,
     backgroundColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
@@ -1113,32 +1389,32 @@ const styles = StyleSheet.create({
     borderColor: MD3_COLORS.hairline,
   },
   headerTitle: {
-    fontSize: 23,
+    fontSize: 22,
     fontWeight: '900',
     color: MD3_COLORS.onSurface,
     letterSpacing: -0.5,
   },
   headerSubtitle: {
-    fontSize: 13.5,
+    fontSize: 13,
     fontWeight: '600',
     color: MD3_COLORS.textMuted,
     marginTop: 1,
   },
   headerActionBtn: {
-    borderRadius: 16,
-    paddingHorizontal: 15,
-    minHeight: 44,
+    borderRadius: 15,
+    paddingHorizontal: 14,
+    minHeight: 42,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
   },
   headerActionText: {
     color: '#FFFFFF',
-    fontSize: 14,
+    fontSize: 13.5,
     fontWeight: '800',
   },
   actionBtn: {
-    borderRadius: 18,
+    borderRadius: 16,
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -1146,7 +1422,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
+    gap: 7,
   },
   actionBtnLabel: {
     fontWeight: '800',
@@ -1159,29 +1435,29 @@ const styles = StyleSheet.create({
   },
   skeletonCard: {
     backgroundColor: '#FFFFFF',
-    borderRadius: 22,
-    padding: 18,
+    borderRadius: 20,
+    padding: 16,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 14,
   },
   skeletonCircle: {
-    width: 50,
-    height: 50,
-    borderRadius: 16,
+    width: 48,
+    height: 48,
+    borderRadius: 15,
     backgroundColor: '#E2E8F0',
   },
   skeletonBar: {
-    height: 15,
+    height: 14,
     borderRadius: 7,
     backgroundColor: '#E2E8F0',
   },
   dateButton: {
     backgroundColor: MD3_COLORS.inputFill,
-    borderRadius: 18,
+    borderRadius: 16,
     borderWidth: 1.5,
     borderColor: 'rgba(148,163,184,0.18)',
-    minHeight: 58,
+    minHeight: 56,
     justifyContent: 'center',
     paddingHorizontal: 14,
   },
@@ -1191,15 +1467,15 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   dateIconWrap: {
-    width: 40,
-    height: 40,
-    borderRadius: 13,
+    width: 38,
+    height: 38,
+    borderRadius: 12,
     backgroundColor: '#DBEAFE',
     alignItems: 'center',
     justifyContent: 'center',
   },
   dateValueText: {
-    fontSize: 15.5,
+    fontSize: 15,
     fontWeight: '800',
     color: MD3_COLORS.onSurface,
   },
@@ -1212,128 +1488,175 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 16,
+    marginBottom: 14,
     gap: 10,
   },
   yearStepBtn: {
-    width: 48,
-    height: 48,
-    borderRadius: 15,
+    width: 46,
+    height: 46,
+    borderRadius: 14,
     backgroundColor: '#F1F5F9',
     alignItems: 'center',
     justifyContent: 'center',
   },
   yearCenterChip: {
     flex: 1,
-    height: 48,
-    borderRadius: 15,
+    height: 46,
+    borderRadius: 14,
     backgroundColor: '#EFF6FF',
+    borderWidth: 1,
+    borderColor: '#DBEAFE',
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 6,
+    paddingHorizontal: 14,
   },
   yearCenterText: {
-    fontSize: 17,
+    fontSize: 16.5,
     fontWeight: '800',
     color: MD3_COLORS.secondary,
   },
-  yearGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-    paddingVertical: 4,
-  },
-  yearGridItem: {
-    width: '31%',
-    height: 44,
-    borderRadius: 13,
+  yearGridCell: {
+    flex: 1,
+    height: 42,
+    borderRadius: 12,
     backgroundColor: '#F1F5F9',
     alignItems: 'center',
     justifyContent: 'center',
   },
+  yearGridCellActive: {
+    backgroundColor: MD3_COLORS.primary,
+  },
   yearGridText: {
-    fontSize: 15.5,
-    fontWeight: '700',
-    color: MD3_COLORS.onSurface,
-  },
-  subSectionLabel: {
-    fontSize: 12,
-    fontWeight: '800',
-    color: MD3_COLORS.textMuted,
-    textTransform: 'uppercase',
-    letterSpacing: 0.8,
-    marginBottom: 8,
-  },
-  monthGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-  },
-  monthChip: {
-    width: '22.8%',
-    height: 44,
-    borderRadius: 13,
-    backgroundColor: '#F4F6FA',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  monthChipText: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: MD3_COLORS.onSurface,
-  },
-  dayGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 7,
-  },
-  dayCell: {
-    width: 43,
-    height: 43,
-    borderRadius: 13,
-    backgroundColor: '#F4F6FA',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  dayCellText: {
     fontSize: 15,
     fontWeight: '700',
     color: MD3_COLORS.onSurface,
   },
+  subSectionLabel: {
+    fontSize: 11.5,
+    fontWeight: '800',
+    color: MD3_COLORS.textMuted,
+    textTransform: 'uppercase',
+    letterSpacing: 0.7,
+    marginBottom: 8,
+  },
+  monthCell: {
+    flex: 1,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: '#F4F6FA',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(15, 23, 42, 0.04)',
+  },
+  monthCellActive: {
+    backgroundColor: MD3_COLORS.secondary,
+    borderColor: MD3_COLORS.secondary,
+  },
+  monthCellText: {
+    fontSize: 13.5,
+    fontWeight: '700',
+    color: MD3_COLORS.onSurface,
+  },
+  calendarBox: {
+    backgroundColor: '#F8FAFC',
+    borderRadius: 18,
+    padding: 10,
+    borderWidth: 1,
+    borderColor: MD3_COLORS.hairline,
+  },
+  weekHeaderRow: {
+    flexDirection: 'row',
+    gap: 6,
+    marginBottom: 6,
+  },
+  weekHeaderCell: {
+    flex: 1,
+    alignItems: 'center',
+    paddingVertical: 3,
+  },
+  weekHeaderText: {
+    fontSize: 11.5,
+    fontWeight: '800',
+    color: MD3_COLORS.textMuted,
+  },
+  weekRow: {
+    flexDirection: 'row',
+    gap: 6,
+  },
+  dayCellEmpty: {
+    flex: 1,
+    height: 40,
+  },
+  dayCell: {
+    flex: 1,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(15, 23, 42, 0.05)',
+  },
+  dayCellToday: {
+    borderColor: MD3_COLORS.secondary,
+    borderWidth: 1.5,
+    backgroundColor: '#EFF6FF',
+  },
+  dayCellActive: {
+    backgroundColor: MD3_COLORS.primary,
+    borderColor: MD3_COLORS.primary,
+  },
+  dayCellText: {
+    fontSize: 14.5,
+    fontWeight: '700',
+    color: MD3_COLORS.onSurface,
+  },
+  cellTextActive: {
+    color: '#FFFFFF',
+    fontWeight: '800',
+  },
+  cellPressed: {
+    opacity: 0.72,
+    transform: [{ scale: 0.96 }],
+  },
   confirmMessage: {
-    fontSize: 16,
-    lineHeight: 24,
+    fontSize: 15.5,
+    lineHeight: 23,
     color: MD3_COLORS.onSurfaceVariant,
     paddingVertical: 6,
   },
   emptyBox: {
     backgroundColor: '#FFFFFF',
-    borderRadius: 26,
-    padding: 32,
+    borderRadius: 22,
+    padding: 28,
     alignItems: 'center',
-    marginTop: 12,
+    marginTop: 10,
     borderWidth: 1,
     borderColor: MD3_COLORS.hairline,
   },
   emptyIconCircle: {
-    width: 66,
-    height: 66,
-    borderRadius: 22,
+    width: 60,
+    height: 60,
+    borderRadius: 20,
     backgroundColor: '#F1F5F9',
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 14,
+    marginBottom: 12,
   },
   emptyTitle: {
-    fontSize: 18,
+    fontSize: 17,
     fontWeight: '800',
     color: MD3_COLORS.onSurface,
     textAlign: 'center',
   },
   emptySub: {
-    fontSize: 14,
+    fontSize: 13.5,
     color: MD3_COLORS.textMuted,
     textAlign: 'center',
-    marginTop: 5,
-    lineHeight: 21,
+    marginTop: 4,
+    lineHeight: 20,
   },
 });
